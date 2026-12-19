@@ -112,20 +112,38 @@ function useNow(): Date {
 }
 
 function FamilyApp({ fid, onLeave }: { fid: string; onLeave: () => void }) {
-  const [state, setState] = useState<FamilyState>({ status: 'loading' });
+  const [state, setState] = useState<FamilyState>({ status: 'loading', step: 'auth' });
+  const [slow, setSlow] = useState(false);
   const [writeError, setWriteError] = useState('');
   const [tab, setTab] = useState<Tab>('today');
   const [kidId, setKidId] = useState<string | null>(() => loadKid());
   const now = useNow();
 
   useEffect(() => subscribeFamily(fid, setState), [fid]);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), 12_000);
+    return () => clearTimeout(t);
+  }, []);
 
   if (state.status !== 'ready') {
     return (
       <main className="welcome">
         <section className="card">
           {state.status === 'loading' ? (
-            <p>読み込み中…</p>
+            <>
+              <p>{state.step === 'auth' ? '準備しています…（ログイン中）' : '記録を読み込んでいます…'}</p>
+              {slow && (
+                <>
+                  <p className="warn">
+                    時間がかかっています。ネットにつながっているか確かめて、「もう一度読み込む」を押してください。
+                    （止まっている場所：{state.step === 'auth' ? 'ログイン' : '記録の読み込み'}）
+                  </p>
+                  <button className="btn sub" onClick={() => location.reload()}>
+                    もう一度読み込む
+                  </button>
+                </>
+              )}
+            </>
           ) : (
             <>
               <p className="warn">{state.message}</p>

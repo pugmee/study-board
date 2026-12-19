@@ -10,7 +10,13 @@
 // 1件ずつ別に置くので、2台で同時に別のものを直しても消し合わない。
 
 import { initializeApp } from 'firebase/app';
-import { getAuth, onAuthStateChanged, signInAnonymously } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  indexedDBLocalPersistence,
+  initializeAuth,
+  onAuthStateChanged,
+  signInAnonymously,
+} from 'firebase/auth';
 import {
   collection,
   doc,
@@ -38,7 +44,9 @@ function init(): { db: Firestore; signedIn: Promise<void> } {
       localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
       ignoreUndefinedProperties: true,
     });
-    const auth = getAuth(app);
+    // getAuth は Safari で、ログイン画面用の部品（別サイトの iframe）を先に読み込もうとして止まることがある。
+    // 匿名ログインしか使わないので、その部品なしで準備する
+    const auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
     signedIn = new Promise((resolve, reject) => {
       const stop = onAuthStateChanged(auth, (user) => {
         if (user) {
@@ -68,7 +76,7 @@ const COLS: Col[] = ['kids', 'blocks', 'templates', 'tasks', 'pieces'];
 // ------------------------------------------------------------ 読む
 
 export type FamilyState =
-  | { status: 'loading' }
+  | { status: 'loading'; step: 'auth' | 'data' }
   | { status: 'ready'; data: FamilyData; offline: boolean }
   | { status: 'error'; reason: 'notFound' | 'offlineFirst' | 'other'; message: string };
 
@@ -102,9 +110,11 @@ export function subscribeFamily(fid: string, onChange: (s: FamilyState) => void)
     onChange({ status: 'ready', data, offline: rootFromCache || COLS.some((c) => cached[c]) });
   };
 
+  onChange({ status: 'loading', step: 'auth' });
   signedIn
     .then(() => {
       if (stopped) return;
+      onChange({ status: 'loading', step: 'data' });
       stops.push(
         onSnapshot(
           doc(db, 'families', fid),

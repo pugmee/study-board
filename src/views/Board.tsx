@@ -1,11 +1,12 @@
 import { useState } from 'react';
 
+import { ResultBadge, Review } from '../components/Review';
 import { Sticky } from '../components/Sticky';
 import { fmtDate, fmtMinutes, fmtTime, fromKey, nowMinutes, toKey, WEEKDAYS } from '../date';
 import { blockLabel, blocksOn, followingTest, lessonNo, nextTest, periodOf, prevTest, testName } from '../schedule';
-import { advise, freeIntervals, isOverdue, newId, progress, room, subjectColor, sumFree, worst } from '../logic';
+import { advise, freeIntervals, isOverdue, newId, progress, remainingBefore, RESULTS, room, subjectColor, sumFree, worst } from '../logic';
 import { del, put, useApp } from '../store';
-import type { Block, Piece } from '../types';
+import type { Block, Piece, Task } from '../types';
 
 /** 15分あたりの高さ（px） */
 const ROW = 14;
@@ -150,12 +151,20 @@ export function Board() {
           {sel?.kind === 'piece' && selPiece && pieceTask && (
             <PieceActions
               piece={selPiece}
-              title={`${pieceTask.subject}：${pieceTask.title}`}
+              task={pieceTask}
+              remainingBefore={remainingBefore(pieceTask, data.pieces, selPiece)}
+              canReview={selPiece.date <= today}
               moving={sel.moving}
-              onDone={(status) => {
-                apply([put('pieces', { ...selPiece, status })]);
+              onReview={(p) => {
+                apply([put('pieces', p)]);
                 setSel(null);
-                setMessage(status === 'done' ? 'よくできました！' : '');
+                setMessage(
+                  p.status === 'planned'
+                    ? 'ふりかえりを取り消しました。'
+                    : p.status === 'partial' || p.status === 'skipped'
+                      ? '残りは付箋置き場にもどしました。貼り直そう。'
+                      : 'よくできました！',
+                );
               }}
               onMove={() => setSel({ ...sel, moving: true })}
               onRemove={() => {
@@ -268,7 +277,7 @@ export function Board() {
                         setMessage('');
                         setSel({ kind: 'piece', pieceId: p.id, moving: false });
                       }}>
-                      {p.status === 'done' && '✓ '}
+                      {p.status !== 'planned' && `${RESULTS.find((r) => r.status === p.status)?.icon ?? ''} `}
                       {t ? `${t.subject} ${t.title}` : '（消えた宿題）'}
                     </button>
                   );
@@ -286,23 +295,32 @@ export function Board() {
 
 function PieceActions({
   piece,
-  title,
+  task,
+  remainingBefore,
+  canReview,
   moving,
-  onDone,
+  onReview,
   onMove,
   onRemove,
 }: {
   piece: Piece;
-  title: string;
+  task: Task;
+  remainingBefore: number;
+  /** 今日より前の付箋だけ、ふりかえれる */
+  canReview: boolean;
   moving: boolean;
-  onDone: (status: Piece['status']) => void;
+  onReview: (p: Piece) => void;
   onMove: () => void;
   onRemove: () => void;
 }) {
+  const [reviewing, setReviewing] = useState(false);
+  const planned = piece.status === 'planned';
   return (
     <>
       <div>
-        <b>{title}</b>
+        <b>
+          {task.subject}：{task.title}
+        </b>
         <span className="muted">
           （{fmtDate(piece.date)} {fmtTime(piece.start)}〜{fmtTime(piece.start + piece.minutes)}）
         </span>
@@ -310,23 +328,32 @@ function PieceActions({
       {moving ? (
         <p className="hint">動かす先の、白いところをタップしてね。</p>
       ) : (
-        <div className="row">
-          {piece.status === 'planned' ? (
-            <button className="btn" onClick={() => onDone('done')}>
-              ✓ できた
-            </button>
-          ) : (
-            <button className="btn sub" onClick={() => onDone('planned')}>
-              まだできていない
-            </button>
+        <>
+          {canReview && (planned || reviewing) && (
+            <Review piece={piece} remainingBefore={remainingBefore} onSave={onReview} />
           )}
-          <button className="btn sub" onClick={onMove}>
-            動かす
-          </button>
-          <button className="btn sub" onClick={onRemove}>
-            はがす
-          </button>
-        </div>
+          {!planned && !reviewing && (
+            <div className="row">
+              <ResultBadge piece={piece} />
+              <button className="link" onClick={() => setReviewing(true)}>
+                なおす
+              </button>
+              <button className="link" onClick={() => onReview({ ...piece, status: 'planned', actual: undefined, left: undefined })}>
+                ふりかえりを取り消す
+              </button>
+            </div>
+          )}
+          {planned && (
+            <div className="row">
+              <button className="btn sub" onClick={onMove}>
+                動かす
+              </button>
+              <button className="btn sub" onClick={onRemove}>
+                はがす
+              </button>
+            </div>
+          )}
+        </>
       )}
     </>
   );

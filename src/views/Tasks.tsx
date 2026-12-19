@@ -141,10 +141,10 @@ export function Tasks() {
                   {fmtDate(t.issued)}に出る → 〆{fmtDate(t.due)}・{fmtMinutes(t.minutes)}
                 </span>
                 <span className="bar">
-                  <span className="bar-done" style={{ width: `${(Math.min(pr.doneMin, t.minutes) / t.minutes) * 100}%` }} />
+                  <span className="bar-done" style={{ width: `${(pr.doneMin / Math.max(1, pr.doneMin + pr.remaining)) * 100}%` }} />
                   <span
                     className="bar-plan"
-                    style={{ width: `${(Math.min(pr.plannedMin, t.minutes - Math.min(pr.doneMin, t.minutes)) / t.minutes) * 100}%` }}
+                    style={{ width: `${(Math.min(pr.plannedMin, pr.remaining) / Math.max(1, pr.doneMin + pr.remaining)) * 100}%` }}
                   />
                 </span>
               </span>

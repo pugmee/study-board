@@ -78,9 +78,19 @@ export type Piece = {
   date: string;
   start: number;
   minutes: number;
-  /** planned=予定 / done=できた */
-  status: 'planned' | 'done';
+  /** ふりかえりの結果 */
+  status: PieceStatus;
+  /** できたけど時間がかかった：かかった時間（分） */
+  actual?: number;
+  /** まだ途中：あとどのくらいかかるか（分） */
+  left?: number;
 };
+
+/**
+ * planned=予定（まだふりかえっていない） / done=時間内にできた / slow=できたけど時間がかかった
+ * partial=まだ途中 / skipped=手を付けられなかった
+ */
+export type PieceStatus = 'planned' | 'done' | 'slow' | 'partial' | 'skipped';
 
 export type Settings = {
   /** テストの日（どれか1回分の土曜日）。ここから2週間ごと */

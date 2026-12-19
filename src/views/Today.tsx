@@ -1,20 +1,26 @@
+import { useState } from 'react';
+
+import { ResultBadge, Review } from '../components/Review';
 import { addDays, diffDays, fmtDate, fmtMinutes, fmtTime, toKey } from '../date';
-import { advise, isOverdue, progress, subjectColor, worst } from '../logic';
+import { advise, isOverdue, progress, remainingBefore, spent, subjectColor, worst } from '../logic';
 import { put, useApp } from '../store';
 import type { Piece } from '../types';
 
-/** 今日：今日やることと、気をつけること */
+/** 今日：今日のふりかえりと、気をつけること */
 export function Today({ goBoard }: { goBoard: () => void }) {
   const { data, kid, now, apply } = useApp();
   const today = toKey(now);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [message, setMessage] = useState('');
   const advice = advise(data, kid.id, now);
   const taskOf = (id: string) => data.tasks.find((t) => t.id === id);
 
   const mine = data.pieces.filter((p) => p.kidId === kid.id);
-  const todays = mine.filter((p) => p.date === today).sort((a, b) => a.start - b.start);
-  const tomorrow = mine.filter((p) => p.date === addDays(today, 1)).sort((a, b) => a.start - b.start);
-  // 前の日までにやるはずだったのに、まだ「できた」になっていない
-  const left = mine.filter((p) => p.date < today && isOverdue(p, now)).sort((a, b) => a.date.localeCompare(b.date));
+  const byTime = (a: Piece, b: Piece) => a.date.localeCompare(b.date) || a.start - b.start;
+  const todays = mine.filter((p) => p.date === today).sort(byTime);
+  const tomorrow = mine.filter((p) => p.date === addDays(today, 1)).sort(byTime);
+  // 前の日までにやるはずだったのに、まだふりかえっていない
+  const left = mine.filter((p) => p.date < today && p.status === 'planned').sort(byTime);
 
   // おすすめ：気をつけることがある宿題を、危ない順・締め切り順に
   const RANK = { danger: 0, warn: 1, info: 2 };
@@ -23,11 +29,28 @@ export function Today({ goBoard }: { goBoard: () => void }) {
     .filter((x) => x.task && x.list.length > 0)
     .sort((a, b) => RANK[a.level!] - RANK[b.level!] || a.task.due.localeCompare(b.task.due));
 
-  const doneToday = todays.filter((p) => p.status === 'done').reduce((s, p) => s + p.minutes, 0);
-  const planToday = todays.reduce((s, p) => s + p.minutes, 0);
+  const reviewed = todays.filter((p) => p.status !== 'planned').length;
+  const studied = todays.reduce((s, p) => s + spent(p), 0);
+
+  const save = (p: Piece) => {
+    apply([put('pieces', p)]);
+    setEditing(null);
+    const t = taskOf(p.taskId);
+    const rest = t ? progress(t, data.pieces.map((x) => (x.id === p.id ? p : x))) : null;
+    setMessage(
+      p.status === 'done'
+        ? 'すごい！時間内にできたね。'
+        : p.status === 'slow'
+          ? 'よくがんばったね。次は時間を多めに見ておこう。'
+          : p.status === 'partial'
+            ? `のこり ${fmtMinutes(rest?.unplaced ?? 0)} を付箋置き場にもどしました。「計画」で貼り直そう。`
+            : `付箋置き場にもどしました。「計画」で貼り直そう。`,
+    );
+  };
 
   const row = (p: Piece, showDate = false) => {
     const t = taskOf(p.taskId);
+    const open = p.status === 'planned' || editing === p.id;
     return (
       <div key={p.id} className={`todo ${p.status}`}>
         <span className="todo-color" style={{ background: subjectColor(t?.subject ?? '') }} />
@@ -35,19 +58,25 @@ export function Today({ goBoard }: { goBoard: () => void }) {
           <div className="todo-time">
             {showDate && `${fmtDate(p.date)} `}
             {fmtTime(p.start)}〜{fmtTime(p.start + p.minutes)}（{fmtMinutes(p.minutes)}）
-            {isOverdue(p, now) && <span className="late-mark"> 時間が過ぎています</span>}
+            {isOverdue(p, now) && <span className="late-mark"> ふりかえろう</span>}
           </div>
           <div className="todo-title">{t ? `${t.subject}：${t.title}` : '（消えた宿題）'}</div>
+          {open && t ? (
+            <Review
+              piece={p}
+              remainingBefore={remainingBefore(t, data.pieces, p)}
+              onSave={save}
+              onCancel={p.status !== 'planned' ? () => setEditing(null) : undefined}
+            />
+          ) : (
+            <div className="row">
+              <ResultBadge piece={p} />
+              <button className="link" onClick={() => setEditing(p.id)}>
+                なおす
+              </button>
+            </div>
+          )}
         </div>
-        {p.status === 'planned' ? (
-          <button className="btn" onClick={() => apply([put('pieces', { ...p, status: 'done' })])}>
-            ✓ できた
-          </button>
-        ) : (
-          <button className="btn sub small" onClick={() => apply([put('pieces', { ...p, status: 'planned' })])}>
-            もどす
-          </button>
-        )}
       </div>
     );
   };
@@ -56,21 +85,22 @@ export function Today({ goBoard }: { goBoard: () => void }) {
     <>
       <section className="card">
         <h2>
-          今日やること <span className="muted">{fmtDate(today)}</span>
+          今日のふりかえり <span className="muted">{fmtDate(today)}</span>
         </h2>
         {todays.length === 0 ? (
           <p className="muted">今日はまだ何も貼っていません。</p>
         ) : (
           <>
             <div className="meter">
-              <div style={{ width: `${(doneToday / planToday) * 100}%` }} />
+              <div style={{ width: `${(reviewed / todays.length) * 100}%` }} />
             </div>
             <p className="muted">
-              {fmtMinutes(doneToday)} / {fmtMinutes(planToday)} できた
+              ふりかえり {reviewed} / {todays.length}・今日の勉強 {fmtMinutes(studied)}
             </p>
             {todays.map((p) => row(p))}
           </>
         )}
+        {message && <p className="message good">{message}</p>}
         <button className="btn sub" onClick={goBoard}>
           計画を見る・付箋を貼る
         </button>
@@ -78,8 +108,7 @@ export function Today({ goBoard }: { goBoard: () => void }) {
 
       {left.length > 0 && (
         <section className="card">
-          <h2>まだチェックしていない予定</h2>
-          <p className="muted">できていたら「できた」。できなかったら「計画」で付箋を選んで、動かすかはがして貼り直そう。</p>
+          <h2>まだふりかえっていない予定</h2>
           {left.map((p) => row(p, true))}
         </section>
       )}

@@ -2,7 +2,7 @@
 
 import { addDays, diffDays, fmtDate, fmtMinutes, nowMinutes, toKey } from './date';
 import { blocksOn } from './schedule';
-import type { FamilyData, Piece, Task } from './types';
+import type { FamilyData, Piece, PieceStatus, Task } from './types';
 
 // ------------------------------------------------------------ 教科
 
@@ -48,7 +48,7 @@ export function freeIntervals(
   for (const b of blocksOn(data.blocks, kidId, date)) list = subtract(list, [b.start, b.end]);
   if (withPieces) {
     for (const p of data.pieces) {
-      if (p.kidId === kidId && p.date === date && p.id !== exceptPieceId) list = subtract(list, [p.start, p.start + p.minutes]);
+      if (p.kidId === kidId && p.date === date && p.id !== exceptPieceId && p.status !== 'skipped') list = subtract(list, [p.start, p.start + p.minutes]);
     }
   }
   return list;
@@ -68,7 +68,7 @@ export function room(list: Interval[], start: number): number {
 // ------------------------------------------------------------ 宿題の進み具合
 
 export type Progress = {
-  /** できた分 */
+  /** 勉強した時間（かかった時間の合計） */
   doneMin: number;
   /** 貼ってある（まだやっていない）分 */
   plannedMin: number;
@@ -78,17 +78,49 @@ export type Progress = {
   unplaced: number;
 };
 
+/**
+ * 宿題の進み具合。ふりかえった付箋を古い順に見ていく：
+ * できた → その分へる / まだ途中 → 「あと◯分」が残り / 手を付けられなかった → へらない
+ */
 export function progress(task: Task, pieces: Piece[]): Progress {
   let doneMin = 0;
   let plannedMin = 0;
-  for (const p of pieces) {
-    if (p.taskId !== task.id) continue;
-    if (p.status === 'done') doneMin += p.minutes;
-    else plannedMin += p.minutes;
+  let rest = task.minutes;
+  const mine = pieces
+    .filter((p) => p.taskId === task.id)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
+  for (const p of mine) {
+    doneMin += spent(p);
+    if (p.status === 'planned') plannedMin += p.minutes;
+    else if (p.status === 'done' || p.status === 'slow') rest -= p.minutes;
+    else if (p.status === 'partial') rest = p.left ?? Math.max(0, rest - p.minutes);
   }
-  const remaining = task.done ? 0 : Math.max(0, task.minutes - doneMin);
+  const remaining = task.done ? 0 : Math.max(0, rest);
   return { doneMin, plannedMin, remaining, unplaced: Math.max(0, remaining - plannedMin) };
 }
+
+/** その付箋をやる前の、宿題全体の残り */
+export function remainingBefore(task: Task, pieces: Piece[], piece: Piece): number {
+  const earlier = pieces.filter(
+    (p) => p.taskId === task.id && p.id !== piece.id && (p.date < piece.date || (p.date === piece.date && p.start < piece.start)),
+  );
+  return progress(task, earlier).remaining;
+}
+
+/** その付箋で勉強した時間 */
+export function spent(p: Piece): number {
+  if (p.status === 'slow') return p.actual ?? p.minutes;
+  if (p.status === 'done' || p.status === 'partial') return p.minutes;
+  return 0;
+}
+
+/** ふりかえりの選びかた */
+export const RESULTS: { status: PieceStatus; icon: string; label: string }[] = [
+  { status: 'done', icon: '◎', label: '時間内にできた' },
+  { status: 'slow', icon: '○', label: 'できたけど時間がかかった' },
+  { status: 'partial', icon: '△', label: 'まだ途中' },
+  { status: 'skipped', icon: '×', label: '手を付けられなかった' },
+];
 
 /** 付箋の時間が過ぎたのに、まだ「できた」になっていない */
 export function isOverdue(p: Piece, now: Date): boolean {
@@ -147,7 +179,7 @@ export function advise(data: FamilyData, kidId: string, now: Date): Map<string, 
     if (mine.some((p) => p.date < t.issued))
       list.push({ level: 'warn', text: `宿題が出る日（${fmtDate(t.issued)}）より前に貼っています` });
     if (mine.some((p) => isOverdue(p, now)))
-      list.push({ level: 'warn', text: 'やる予定の時間が過ぎています。できたら「できた」、まだなら貼り直そう' });
+      list.push({ level: 'warn', text: 'やる予定の時間が過ぎています。「今日」でふりかえろう' });
 
     if (pr.unplaced > 0 && today <= t.due) {
       cumulative += pr.unplaced;

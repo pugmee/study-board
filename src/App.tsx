@@ -7,6 +7,7 @@ import { newId } from './logic';
 import { AppContext, put, type App as AppValue } from './store';
 import type { Settings } from './types';
 import { Board } from './views/Board';
+import { Records } from './views/Records';
 import { Schedule } from './views/Schedule';
 import { SettingsView } from './views/SettingsView';
 import { Tasks } from './views/Tasks';
@@ -93,11 +94,12 @@ function Welcome({ onStart }: { onStart: (fid: string) => void }) {
 
 // ------------------------------------------------------------ 家族の記録を開いたあと
 
-type Tab = 'today' | 'board' | 'tasks' | 'schedule' | 'settings';
+type Tab = 'today' | 'board' | 'tasks' | 'records' | 'schedule' | 'settings';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'today', label: '今日' },
   { id: 'board', label: '計画' },
   { id: 'tasks', label: '宿題' },
+  { id: 'records', label: '記録' },
   { id: 'schedule', label: '予定' },
   { id: 'settings', label: '設定' },
 ];
@@ -198,6 +200,7 @@ function FamilyApp({ fid, onLeave }: { fid: string; onLeave: () => void }) {
             {tab === 'today' && <Today goBoard={() => setTab('board')} />}
             {tab === 'board' && <Board />}
             {tab === 'tasks' && <Tasks />}
+            {tab === 'records' && <Records />}
             {tab === 'schedule' && <Schedule />}
             {tab === 'settings' && <SettingsView onLeave={onLeave} />}
           </AppContext.Provider>

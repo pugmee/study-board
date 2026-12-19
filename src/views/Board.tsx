@@ -1,10 +1,11 @@
 import { useState } from 'react';
 
+import { NumberInput } from '../components/NumberInput';
 import { ResultBadge, Review } from '../components/Review';
 import { Sticky } from '../components/Sticky';
 import { fmtDate, fmtMinutes, fmtTime, fromKey, nowMinutes, parseTime, timeValue, toKey, WEEKDAYS } from '../date';
 import { blockLabel, blocksOn, blockTime, followingTest, lessonNo, nextTest, periodOf, prevTest, testName } from '../schedule';
-import { advise, freeIntervals, isOverdue, newId, progress, remainingBefore, RESULTS, room, subjectColor, sumFree, worst } from '../logic';
+import { advise, freeIntervals, placeIntervals, isOverdue, newId, progress, remainingBefore, RESULTS, room, subjectColor, sumFree, worst } from '../logic';
 import { del, put, useApp } from '../store';
 import type { Block, Piece, Task } from '../types';
 
@@ -59,8 +60,8 @@ export function Board() {
   const tapDay = (date: string, y: number) => {
     const at = dayStart + Math.floor(y / ROW) * STEP;
     if (sel?.kind === 'task' && selTask) {
-      const r = room(freeIntervals(data, kid.id, date, true), at);
-      if (r === 0) return setMessage('そこには予定があるので貼れません。白いところをタップしてね。');
+      const r = room(placeIntervals(data, kid.id, date, at), at);
+      if (r === 0) return setMessage('そこにはもう付箋が貼ってあります。ほかのところをタップしてね。');
       const minutes = Math.min(sel.chunk, r, selTask.pr.unplaced);
       const piece: Piece = { id: newId(), kidId: kid.id, taskId: selTask.t.id, date, start: at, minutes, status: 'planned' };
       apply([put('pieces', piece)]);
@@ -76,8 +77,8 @@ export function Board() {
       return;
     }
     if (sel?.kind === 'piece' && sel.moving && selPiece) {
-      const r = room(freeIntervals(data, kid.id, date, true, selPiece.id), at);
-      if (r === 0) return setMessage('そこには予定があるので動かせません。');
+      const r = room(placeIntervals(data, kid.id, date, at, selPiece.id), at);
+      if (r === 0) return setMessage('そこにはもう付箋が貼ってあります。');
       const minutes = Math.min(selPiece.minutes, r);
       apply([put('pieces', { ...selPiece, date, start: at, minutes })]);
       setMessage(minutes < selPiece.minutes ? `${fmtMinutes(minutes)}だけ動かしました。残りは付箋置き場にもどりました。` : '動かしました。');
@@ -145,7 +146,7 @@ export function Board() {
                   {a.text}
                 </p>
               ))}
-              <p className="hint">時間割の白いところをタップすると、そこから貼れます。</p>
+              <p className="hint">時間割をタップすると、そこから貼れます（予定の上にも貼れます）。</p>
             </>
           )}
           {sel?.kind === 'piece' && selPiece && pieceTask && (
@@ -231,9 +232,9 @@ export function Board() {
 
           <div className="axis" style={{ height }}>
             {Array.from({ length: (dayEnd - dayStart) / 60 + 1 }, (_, i) => dayStart + i * 60)
-              .filter((m) => m < dayEnd)
+              .filter((m) => m <= dayEnd)
               .map((m) => (
-                <div key={m} className="hour" style={{ top: ((m - dayStart) / STEP) * ROW }}>
+                <div key={m} className={`hour ${m === dayEnd ? 'last' : ''}`} style={{ top: ((m - dayStart) / STEP) * ROW }}>
                   {fmtTime(m)}
                 </div>
               ))}
@@ -329,7 +330,7 @@ function PieceActions({
         </span>
       </div>
       {moving ? (
-        <p className="hint">動かす先の、白いところをタップしてね。</p>
+        <p className="hint">動かす先をタップしてね。</p>
       ) : (
         <>
           {canReview && (planned || reviewing) && (
@@ -387,7 +388,7 @@ function BlockActions({
   const [start, setStart] = useState(time.start);
   const [end, setEnd] = useState(time.end);
   const current = lessonNo(block, date);
-  const [no, setNo] = useState(current ?? 1);
+  const [no, setNo] = useState<number | null>(current ?? 1);
   const once = !!block.date;
   const overridden = !!block.overrides?.[date];
 
@@ -446,25 +447,18 @@ function BlockActions({
       {block.lesson && (
         <div className="row">
           <span>この日を 第</span>
-          <input
-            type="number"
-            inputMode="numeric"
-            className="no-input"
-            value={no}
-            min={1}
-            onChange={(e) => setNo(Math.max(1, Number(e.target.value) || 1))}
-          />
+          <NumberInput className="no-input" value={no} onChange={setNo} />
           <span>回にする</span>
           <button
             className="btn sub"
-            disabled={no === current}
+            disabled={no === null || no === current}
             onClick={() =>
               onSave(
                 {
                   ...block,
                   lesson: {
                     ...block.lesson!,
-                    anchors: [...block.lesson!.anchors.filter((a) => a.date !== date), { date, no }].sort((a, b) =>
+                    anchors: [...block.lesson!.anchors.filter((a) => a.date !== date), { date, no: no! }].sort((a, b) =>
                       a.date.localeCompare(b.date),
                     ),
                   },

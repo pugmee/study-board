@@ -57,6 +57,22 @@ export function freeIntervals(
   return list;
 }
 
+/**
+ * 付箋を貼れる時間。at が予定（学校など）の中なら、その予定の時間の中に貼れる（予定の合間に少しやるとき）。
+ * どちらの場合も、ほかの付箋とは重ならないようにする。
+ */
+export function placeIntervals(data: FamilyData, kidId: string, date: string, at: number, exceptPieceId?: string): Interval[] {
+  const inside = blocksOn(data.blocks, kidId, date)
+    .map((b) => blockTime(b, date))
+    .find((t) => t.start <= at && at < t.end);
+  let list: Interval[] = inside ? [[inside.start, inside.end]] : freeIntervals(data, kidId, date, false);
+  for (const p of data.pieces) {
+    if (p.kidId === kidId && p.date === date && p.id !== exceptPieceId && p.status !== "skipped")
+      list = subtract(list, [p.start, p.start + p.minutes]);
+  }
+  return list;
+}
+
 /** from（分）より後の空き時間の合計 */
 export function sumFree(list: Interval[], from = 0): number {
   return list.reduce((sum, [s, e]) => sum + Math.max(0, e - Math.max(s, from)), 0);

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
-import { addDays, fmtDate, fmtTime, parseTime, timeValue, toKey, WEEKDAYS } from '../date';
+import { addDays, fmtDate, fmtTime, parseTime, timeValue, todayKey, toKey, weekday, WEEKDAYS } from '../date';
+import { NumberInput } from '../components/NumberInput';
 import { newId, SUBJECTS } from '../logic';
 import { lessonNo, testName } from '../schedule';
 import { del, put, useApp } from '../store';
@@ -165,17 +166,27 @@ function BlockForm({
   const [repeat, setRepeat] = useState(1);
   const others = data.kids.filter((k) => k.id !== kid.id);
   const [copyTo, setCopyTo] = useState<string[]>([]);
-  const firstAnchor = b.lesson?.anchors[0];
+  const anchors = b.lesson?.anchors ?? [];
+  const firstAnchor = [...anchors].sort((x, y) => x.date.localeCompare(y.date))[0];
 
   const testKind = b.test?.kind ?? DEADLINE_TEST;
-  const valid =
-    b.end > b.start &&
-    (mode === 'test'
-      ? !!b.date && !!testKind.trim()
-      : !!b.title.trim() &&
-        (mode === 'once' ? !!b.date : b.weekdays.length > 0) &&
-        (!b.lesson || (!!b.lesson.name.trim() && !!firstAnchor?.date)) &&
-        !(hasPeriod && b.from && b.to && b.from > b.to));
+  // 保存できない理由（保存ボタンの下に出す）
+  const problems: string[] = [];
+  if (b.end <= b.start) problems.push('おわりの時刻を、はじまりより後にしてください');
+  if (mode === 'test') {
+    if (!b.date) problems.push('テストの日付を入れてください');
+    if (!testKind.trim()) problems.push('テストの種類を入れてください');
+  } else {
+    if (!b.title.trim()) problems.push('名前を入れてください');
+    if (mode === 'once' && !b.date) problems.push('日付を入れてください');
+    if (mode === 'weekly' && b.weekdays.length === 0) problems.push('曜日を選んでください');
+    if (mode === 'weekly' && b.lesson) {
+      if (!b.lesson.name.trim()) problems.push('授業の名前を入れてください');
+      if (anchors.length === 0 || anchors.some((a) => !a.date)) problems.push('「この日の授業が第◯回」の日付を入れてください');
+    }
+    if (mode === 'weekly' && hasPeriod && b.from && b.to && b.from > b.to) problems.push('「いつまで」を「いつから」より後にしてください');
+  }
+  const valid = problems.length === 0;
 
   const build = (): Block[] => {
     if (mode === 'test') {
@@ -195,6 +206,7 @@ function BlockForm({
         title: b.title.trim(),
         date: undefined,
         test: undefined,
+        lesson: b.lesson ? { ...b.lesson, name: b.lesson.name.trim(), anchors: [...anchors].sort((x, y) => x.date.localeCompare(y.date)) } : undefined,
         from: hasPeriod ? b.from || undefined : undefined,
         to: hasPeriod ? b.to || undefined : undefined,
       },
@@ -213,10 +225,18 @@ function BlockForm({
   const toggleDay = (wd: number) =>
     setB({ ...b, weekdays: b.weekdays.includes(wd) ? b.weekdays.filter((x) => x !== wd) : [...b.weekdays, wd] });
 
-  const setFirstAnchor = (patch: Partial<{ date: string; no: number }>) => {
+  const setAnchor = (i: number, patch: Partial<{ date: string; no: number }>) => {
     if (!b.lesson) return;
-    const [first, ...rest] = b.lesson.anchors;
-    setB({ ...b, lesson: { ...b.lesson, anchors: [{ ...(first ?? { date: '', no: 1 }), ...patch }, ...rest] } });
+    setB({ ...b, lesson: { ...b.lesson, anchors: anchors.map((a, j) => (j === i ? { ...a, ...patch } : a)) } });
+  };
+  // 授業の日（いちばん近い過去の授業の曜日）。なければ今日
+  const lastLessonDay = () => {
+    const today = todayKey();
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(today, -i);
+      if (b.weekdays.includes(weekday(d))) return d;
+    }
+    return today;
   };
 
   return (
@@ -264,13 +284,7 @@ function BlockForm({
             </label>
             <label>
               第何回（なければ空）
-              <input
-                type="number"
-                inputMode="numeric"
-                min={1}
-                value={b.test?.no ?? ''}
-                onChange={(e) => setB({ ...b, test: { kind: testKind, no: e.target.value ? Math.max(1, Number(e.target.value)) : undefined } })}
-              />
+              <NumberInput value={b.test?.no ?? null} onChange={(n) => setB({ ...b, test: { kind: testKind, no: n ?? undefined } })} />
             </label>
           </div>
           <p className="muted small">表示：{testName({ ...b, test: { kind: testKind, no: b.test?.no } })}</p>
@@ -316,7 +330,7 @@ function BlockForm({
               type="checkbox"
               checked={!!b.lesson}
               onChange={(e) =>
-                setB({ ...b, lesson: e.target.checked ? { name: SUBJECTS[0].name, anchors: [{ date: '', no: 1 }] } : undefined })
+                setB({ ...b, lesson: e.target.checked ? { name: SUBJECTS[0].name, anchors: [{ date: lastLessonDay(), no: 1 }] } : undefined })
               }
             />
             塾の授業（第◯回を自動で数える）
@@ -338,47 +352,45 @@ function BlockForm({
                 授業の名前
                 <input value={b.lesson.name} onChange={(e) => setB({ ...b, lesson: { ...b.lesson!, name: e.target.value } })} />
               </label>
-              <div className="grid2">
-                <label>
-                  この日の授業が
-                  <input type="date" value={firstAnchor?.date ?? ''} onChange={(e) => setFirstAnchor({ date: e.target.value })} />
-                </label>
-                <label>
-                  第何回
+              <div className="label">回の数え方（学期が変わって第1回にもどる日なども、ここに追加します）</div>
+              {anchors.map((a, i) => (
+                <div key={i} className="row anchor-row">
                   <input
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    value={firstAnchor?.no ?? 1}
-                    onChange={(e) => setFirstAnchor({ no: Math.max(1, Number(e.target.value) || 1) })}
+                    type="date"
+                    className="date-input"
+                    value={a.date}
+                    onChange={(e) => setAnchor(i, { date: e.target.value })}
                   />
-                </label>
-              </div>
+                  <span>の授業が 第</span>
+                  <NumberInput className="no-input" value={a.no} onChange={(n) => n !== null && setAnchor(i, { no: n })} />
+                  <span>回</span>
+                  {anchors.length > 1 && (
+                    <button
+                      className="link"
+                      onClick={() => setB({ ...b, lesson: { ...b.lesson!, anchors: anchors.filter((_, j) => j !== i) } })}>
+                      消す
+                    </button>
+                  )}
+                </div>
+              ))}
+              <button
+                className="btn sub small left"
+                onClick={() =>
+                  setB({ ...b, lesson: { ...b.lesson!, anchors: [...anchors, { date: lastLessonDay(), no: 1 }] } })
+                }>
+                ＋ この日から数え直す（学期が変わったときなど）
+              </button>
               <p className="muted small">
                 あとは毎週1回ずつ進みます。休みの週は「計画」でその日の予定をタップして「この日は休み」にしてください。
                 {firstAnchor?.date &&
                   (() => {
+                    const lesson = { ...b, date: undefined };
                     const next = Array.from({ length: 4 }, (_, i) => addDays(firstAnchor.date, i * 7)).map(
-                      (d) => `${fmtDate(d)} 第${lessonNo({ ...b, weekdays: b.weekdays, date: undefined }, d) ?? '-'}回`,
+                      (d) => `${fmtDate(d)} 第${lessonNo(lesson, d) ?? "-"}回`,
                     );
-                    return ` 例：${next.join('、')}`;
+                    return ` 例：${next.join("、")}`;
                   })()}
               </p>
-              {(b.lesson.anchors.length > 1) && (
-                <p className="muted small">
-                  途中で直した回：
-                  {b.lesson.anchors.slice(1).map((a) => (
-                    <span key={a.date} className="skip">
-                      {fmtDate(a.date)} 第{a.no}回
-                      <button
-                        className="link"
-                        onClick={() => setB({ ...b, lesson: { ...b.lesson!, anchors: b.lesson!.anchors.filter((x) => x !== a) } })}>
-                        取り消す
-                      </button>
-                    </span>
-                  ))}
-                </p>
-              )}
             </div>
           )}
         </>
@@ -452,6 +464,13 @@ function BlockForm({
           </label>
         ))}
 
+      {problems.length > 0 && (
+        <ul className="problems">
+          {problems.map((p) => (
+            <li key={p}>{p}</li>
+          ))}
+        </ul>
+      )}
       <div className="row">
         <button className="btn" disabled={!valid} onClick={save}>
           保存

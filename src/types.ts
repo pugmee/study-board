@@ -2,7 +2,7 @@
 
 export type Kid = { id: string; name: string; order: number };
 
-/** 勉強できない時間（学校・塾・習い事など）。毎週くり返すか、1日だけ */
+/** 勉強できない時間（学校・塾・習い事・テストなど）。毎週くり返すか、1日だけ */
 export type Block = {
   id: string;
   kidId: string;
@@ -13,7 +13,33 @@ export type Block = {
   weekdays: number[];
   /** 1日だけのときの日付 */
   date?: string;
+  /** 毎週の予定の期間（夏休みだけ、など）。なければずっと */
+  from?: string;
+  to?: string;
+  /** 休みの日（この日はこの予定がない） */
+  skips?: string[];
+  /** 塾の授業：回を自動で数える */
+  lesson?: Lesson;
+  /** テスト（1日だけの予定） */
+  test?: TestInfo;
 };
+
+export type Lesson = {
+  /** 授業の名前（国語など） */
+  name: string;
+  /** この日が第◯回（あとの回はここから数える）。日付の順 */
+  anchors: { date: string; no: number }[];
+};
+
+export type TestInfo = {
+  /** 育成テスト・公開模試など */
+  kind: string;
+  /** 第◯回 */
+  no?: number;
+};
+
+/** 締め切りに使うテストの種類 */
+export const DEADLINE_TEST = '育成テスト';
 
 /** いつも出る宿題のひな形 */
 export type Template = {

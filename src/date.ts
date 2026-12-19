@@ -68,32 +68,6 @@ export function testOnOrAfter(testDate: string, day: string): string {
   return addDays(testDate, k * 14);
 }
 
-/**
- * 出された日から、どのテストに向けた宿題かを決める。
- * テストに出るのは、テストの15日前（金）〜3日前（水）に出た宿題。
- */
-export function testForIssued(testDate: string, issued: string): string {
-  return testOnOrAfter(testDate, addDays(issued, 3));
-}
-
-/** 締め切り（テストの前日） */
-export const dueForIssued = (testDate: string, issued: string) => addDays(testForIssued(testDate, issued), -1);
-
-/** テスト test に向けた2週間（前のテストの翌日〜テストの日） */
-export function periodDays(test: string): string[] {
-  return Array.from({ length: 14 }, (_, i) => addDays(test, i - 13));
-}
-
-/** テスト test に出る授業の日（15日前〜3日前）のうち、曜日が wd の日 */
-export function lessonDays(test: string, wd: number): string[] {
-  const days: string[] = [];
-  for (let i = 15; i >= 3; i--) {
-    const d = addDays(test, -i);
-    if (weekday(d) === wd) days.push(d);
-  }
-  return days;
-}
-
 /** day 以前で、曜日が wd のいちばん近い日 */
 export function latestWeekday(day: string, wd: number): string {
   return addDays(day, -((weekday(day) - wd + 7) % 7));

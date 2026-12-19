@@ -2,17 +2,8 @@ import { useState } from 'react';
 
 import { MinutesSelect } from '../components/MinutesSelect';
 import { Templates } from '../components/Templates';
-import {
-  addDays,
-  dueForIssued,
-  fmtDate,
-  fmtMinutes,
-  latestWeekday,
-  lessonDays,
-  periodDays,
-  testOnOrAfter,
-  toKey,
-} from '../date';
+import { fmtDate, fmtMinutes, latestWeekday, toKey, weekday } from '../date';
+import { blocksOn, dueForIssued, followingTest, issueDays, lessonOn, nextTest, prevTest, testName } from '../schedule';
 import { newId, progress, SUBJECTS, subjectColor } from '../logic';
 import { del, put, useApp } from '../store';
 import type { Task, Template } from '../types';
@@ -21,33 +12,36 @@ import type { Task, Template } from '../types';
 export function Tasks() {
   const { data, kid, now, apply } = useApp();
   const today = toKey(now);
-  const { testDate } = data.settings;
-  const [test, setTest] = useState(() => testOnOrAfter(testDate, today));
+  const [test, setTest] = useState(() => nextTest(data, kid.id, today));
   const [editing, setEditing] = useState<Task | null>(null);
   const [showTemplates, setShowTemplates] = useState(false);
 
-  const days = periodDays(test);
+  const testBlock = blocksOn(data.blocks, kid.id, test).find((b) => b.test);
+  const testTitle = testBlock ? testName(testBlock) : 'テスト';
   const templates = data.templates.filter((t) => t.kidId === kid.id);
   // このテストに向けた宿題（締め切りがこの2週間の中）
   const tasks = data.tasks
-    .filter((t) => t.kidId === kid.id && t.due >= addDays(days[0], -1) && t.due <= test)
+    .filter((t) => t.kidId === kid.id && t.due > prevTest(data, kid.id, test) && t.due <= test)
     .sort((a, b) => a.issued.localeCompare(b.issued) || a.subject.localeCompare(b.subject));
 
   // ひな形から、このテストの分をまとめて作る（もう登録してあるものは作らない）
   const missing = templates.flatMap((tp) =>
-    lessonDays(test, tp.weekday)
+    issueDays(data, kid.id, test)
+      .filter((d) => weekday(d) === tp.weekday)
       .filter((d) => !data.tasks.some((t) => t.templateId === tp.id && t.issued === d))
       .map((d) => fromTemplate(tp, d)),
   );
   function fromTemplate(tp: Template, issued: string): Task {
+    // その日の授業の回がわかれば、名前につける（例：漢字（第3回））
+    const no = lessonOn(data, kid.id, issued, tp.subject);
     return {
       id: newId(),
       kidId: kid.id,
       subject: tp.subject,
-      title: tp.title,
+      title: no !== null ? `${tp.title}（第${no}回）` : tp.title,
       minutes: tp.minutes,
       issued,
-      due: dueForIssued(testDate, issued),
+      due: dueForIssued(data, kid.id, issued),
       done: false,
       templateId: tp.id,
       createdAt: Date.now(),
@@ -61,7 +55,7 @@ export function Tasks() {
     title: '',
     minutes: 30,
     issued: today,
-    due: dueForIssued(testDate, today),
+    due: dueForIssued(data, kid.id, today),
     done: false,
     createdAt: Date.now(),
   });
@@ -79,11 +73,13 @@ export function Tasks() {
   return (
     <>
       <div className="period">
-        <button className="btn sub small" onClick={() => setTest(addDays(test, -14))}>
+        <button className="btn sub small" onClick={() => setTest(prevTest(data, kid.id, test))}>
           ◀ 前
         </button>
-        <div className="period-title">テスト {fmtDate(test)} に向けた宿題</div>
-        <button className="btn sub small" onClick={() => setTest(addDays(test, 14))}>
+        <div className="period-title">
+          {testTitle} {fmtDate(test)} に向けた宿題
+        </div>
+        <button className="btn sub small" onClick={() => setTest(followingTest(data, kid.id, test))}>
           次 ▶
         </button>
       </div>
@@ -171,7 +167,7 @@ export function Tasks() {
 function TaskForm({ task, isNew, onClose }: { task: Task; isNew: boolean; onClose: () => void }) {
   const { data, apply } = useApp();
   const [t, setT] = useState(task);
-  const autoDue = dueForIssued(data.settings.testDate, t.issued);
+  const autoDue = dueForIssued(data, t.kidId, t.issued);
   const pieces = data.pieces.filter((p) => p.taskId === t.id);
 
   const save = () => {
@@ -217,7 +213,7 @@ function TaskForm({ task, isNew, onClose }: { task: Task; isNew: boolean; onClos
               const issued = e.target.value;
               if (!issued) return;
               // 締め切りを自動のままにしていたら、出る日に合わせて変える
-              const due = t.due === autoDue ? dueForIssued(data.settings.testDate, issued) : t.due;
+              const due = t.due === autoDue ? dueForIssued(data, t.kidId, issued) : t.due;
               setT({ ...t, issued, due });
             }}
           />
@@ -228,7 +224,7 @@ function TaskForm({ task, isNew, onClose }: { task: Task; isNew: boolean; onClos
         </label>
       </div>
       <p className="muted small">
-        ふつうの締め切りはテストの前日（{fmtDate(autoDue)}）です。
+        ふつうの締め切りは育成テストの前日（{fmtDate(autoDue)}）です。
         {t.due !== autoDue && (
           <button className="link" onClick={() => setT({ ...t, due: autoDue })}>
             ふつうにもどす

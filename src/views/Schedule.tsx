@@ -1,41 +1,97 @@
 import { useState } from 'react';
 
-import { fmtDate, fmtTime, parseTime, timeValue, todayKey, WEEKDAYS } from '../date';
-import { newId } from '../logic';
+import { addDays, fmtDate, fmtTime, parseTime, timeValue, toKey, WEEKDAYS } from '../date';
+import { newId, SUBJECTS } from '../logic';
+import { lessonNo, testName } from '../schedule';
 import { del, put, useApp } from '../store';
-import type { Block } from '../types';
+import { DEADLINE_TEST, type Block } from '../types';
 
 const PRESETS = ['学校', '塾', '習い事', '夕ごはん', 'お風呂', '寝る'];
+const TEST_KINDS = [DEADLINE_TEST, '公開模試', '組分けテスト'];
 const ORDER = [1, 2, 3, 4, 5, 6, 0];
 
-/** 予定：勉強できない時間（学校・塾・習い事など） */
+type Mode = 'weekly' | 'once' | 'test';
+
+/** 予定：勉強できない時間（学校・塾・習い事・テストなど） */
 export function Schedule() {
-  const { data, kid } = useApp();
-  const [draft, setDraft] = useState<Block | null>(null);
+  const { data, kid, now } = useApp();
+  const today = toKey(now);
+  const [draft, setDraft] = useState<{ block: Block; mode: Mode } | null>(null);
+  const [showPast, setShowPast] = useState(false);
   const mine = data.blocks.filter((b) => b.kidId === kid.id);
-  const weekly = mine.filter((b) => !b.date);
-  const once = mine.filter((b) => b.date && b.date >= todayKey()).sort((a, b) => a.date!.localeCompare(b.date!));
+  const weekly = mine.filter((b) => !b.date && (!b.to || b.to >= today));
+  const ended = mine.filter((b) => !b.date && b.to && b.to < today);
+  const tests = mine
+    .filter((b) => b.test && b.date && (showPast || b.date >= today))
+    .sort((a, b) => a.date!.localeCompare(b.date!));
+  const once = mine.filter((b) => !b.test && b.date && b.date >= today).sort((a, b) => a.date!.localeCompare(b.date!));
 
-  const blank = (): Block => ({ id: newId(), kidId: kid.id, title: '', start: 16 * 60, end: 18 * 60, weekdays: [] });
+  const blank = (mode: Mode): Block =>
+    mode === 'test'
+      ? { id: newId(), kidId: kid.id, title: DEADLINE_TEST, start: 9 * 60, end: 12 * 60, weekdays: [], date: today, test: { kind: DEADLINE_TEST } }
+      : { id: newId(), kidId: kid.id, title: '', start: 16 * 60, end: 18 * 60, weekdays: [] };
 
-  if (draft) return <BlockForm draft={draft} isNew={!mine.some((b) => b.id === draft.id)} onClose={() => setDraft(null)} />;
+  const open = (b: Block) => setDraft({ block: b, mode: b.test ? 'test' : b.date ? 'once' : 'weekly' });
+
+  if (draft)
+    return (
+      <BlockForm
+        draft={draft.block}
+        initialMode={draft.mode}
+        isNew={!mine.some((b) => b.id === draft.block.id)}
+        onClose={() => setDraft(null)}
+      />
+    );
 
   const item = (b: Block) => (
-    <button key={b.id} className="block-row" onClick={() => setDraft(b)}>
+    <button key={b.id} className={`block-row ${b.lesson ? 'lesson' : ''}`} onClick={() => open(b)}>
       <span className="block-time">
         {fmtTime(b.start)}〜{fmtTime(b.end)}
       </span>
       {b.title}
+      {b.lesson && ` ${b.lesson.name}`}
+      {(b.from || b.to) && (
+        <span className="period-tag">
+          {b.from ? fmtDate(b.from) : ''}〜{b.to ? fmtDate(b.to) : ''}
+        </span>
+      )}
     </button>
   );
 
   return (
     <>
       <section className="card">
-        <h2>{kid.name}の勉強できない時間</h2>
-        <p className="muted">学校・塾・習い事・ごはんなどを入れると、「計画」で空いている時間がわかります。</p>
-        <button className="btn" onClick={() => setDraft(blank())}>
-          ＋ 予定を追加
+        <h2>{kid.name}の予定</h2>
+        <p className="muted">学校・塾・習い事・テストなどを入れると、「計画」で空いている時間がわかります。</p>
+        <div className="row">
+          <button className="btn" onClick={() => setDraft({ block: blank('weekly'), mode: 'weekly' })}>
+            ＋ 予定を追加
+          </button>
+          <button className="btn" onClick={() => setDraft({ block: blank('test'), mode: 'test' })}>
+            ＋ テストを追加
+          </button>
+        </div>
+      </section>
+
+      <section className="card">
+        <h2>テスト</h2>
+        <p className="muted">宿題の締め切りは、{DEADLINE_TEST}の前日になります。</p>
+        {tests.length === 0 && <p className="muted">これからのテストはまだありません。</p>}
+        {tests.map((b) => (
+          <div key={b.id} className="week-day">
+            <div className="wd wide">{fmtDate(b.date!)}</div>
+            <div className="week-list">
+              <button className={`block-row test ${b.test?.kind === DEADLINE_TEST ? 'deadline' : ''}`} onClick={() => open(b)}>
+                <span className="block-time">
+                  {fmtTime(b.start)}〜{fmtTime(b.end)}
+                </span>
+                {testName(b)}
+              </button>
+            </div>
+          </div>
+        ))}
+        <button className="link left" onClick={() => setShowPast(!showPast)}>
+          {showPast ? '終わったテストをかくす' : '終わったテストも見る'}
         </button>
       </section>
 
@@ -52,6 +108,12 @@ export function Schedule() {
             </div>
           );
         })}
+        {ended.length > 0 && (
+          <details>
+            <summary className="muted">期間が終わった予定（{ended.length}件）</summary>
+            <div className="week-list">{ended.map(item)}</div>
+          </details>
+        )}
       </section>
 
       <section className="card">
@@ -68,23 +130,82 @@ export function Schedule() {
   );
 }
 
-function BlockForm({ draft, isNew, onClose }: { draft: Block; isNew: boolean; onClose: () => void }) {
+function TimeInput({ label, value, onChange }: { label: string; value: number; onChange: (m: number) => void }) {
+  return (
+    <label>
+      {label}
+      <input
+        type="time"
+        step={300}
+        value={timeValue(value)}
+        onChange={(e) => {
+          const m = parseTime(e.target.value);
+          if (m !== null) onChange(m);
+        }}
+      />
+    </label>
+  );
+}
+
+function BlockForm({
+  draft,
+  initialMode,
+  isNew,
+  onClose,
+}: {
+  draft: Block;
+  initialMode: Mode;
+  isNew: boolean;
+  onClose: () => void;
+}) {
   const { data, kid, apply } = useApp();
   const [b, setB] = useState(draft);
-  const [mode, setMode] = useState<'weekly' | 'once'>(draft.date ? 'once' : 'weekly');
+  const [mode, setMode] = useState<Mode>(initialMode);
+  const [hasPeriod, setHasPeriod] = useState(!!(draft.from || draft.to));
+  const [repeat, setRepeat] = useState(1);
   const others = data.kids.filter((k) => k.id !== kid.id);
   const [copyTo, setCopyTo] = useState<string[]>([]);
+  const firstAnchor = b.lesson?.anchors[0];
 
-  const valid = b.title.trim() && b.end > b.start && (mode === 'once' ? !!b.date : b.weekdays.length > 0);
+  const testKind = b.test?.kind ?? DEADLINE_TEST;
+  const valid =
+    b.end > b.start &&
+    (mode === 'test'
+      ? !!b.date && !!testKind.trim()
+      : !!b.title.trim() &&
+        (mode === 'once' ? !!b.date : b.weekdays.length > 0) &&
+        (!b.lesson || (!!b.lesson.name.trim() && !!firstAnchor?.date)) &&
+        !(hasPeriod && b.from && b.to && b.from > b.to));
+
+  const build = (): Block[] => {
+    if (mode === 'test') {
+      const base: Block = { ...b, title: testKind, weekdays: [], from: undefined, to: undefined, lesson: undefined, test: { ...b.test, kind: testKind.trim() } };
+      // 2週間ごとにくり返して登録（回も1つずつ進める）
+      return Array.from({ length: isNew ? repeat : 1 }, (_, i) => ({
+        ...base,
+        id: i === 0 ? base.id : newId(),
+        date: addDays(base.date!, i * 14),
+        test: { ...base.test!, no: base.test!.no ? base.test!.no + i : undefined },
+      }));
+    }
+    if (mode === 'once') return [{ ...b, title: b.title.trim(), weekdays: [], from: undefined, to: undefined, lesson: undefined, test: undefined }];
+    return [
+      {
+        ...b,
+        title: b.title.trim(),
+        date: undefined,
+        test: undefined,
+        from: hasPeriod ? b.from || undefined : undefined,
+        to: hasPeriod ? b.to || undefined : undefined,
+      },
+    ];
+  };
 
   const save = () => {
-    const item: Block =
-      mode === 'once'
-        ? { ...b, title: b.title.trim(), weekdays: [], date: b.date ?? todayKey() }
-        : { ...b, title: b.title.trim(), date: undefined };
+    const items = build();
     apply([
-      put('blocks', item),
-      ...copyTo.map((kidId) => put('blocks', { ...item, id: newId(), kidId })),
+      ...items.map((x) => put('blocks', x)),
+      ...copyTo.flatMap((kidId) => items.map((x) => put('blocks', { ...x, id: newId(), kidId }))),
     ]);
     onClose();
   };
@@ -92,66 +213,210 @@ function BlockForm({ draft, isNew, onClose }: { draft: Block; isNew: boolean; on
   const toggleDay = (wd: number) =>
     setB({ ...b, weekdays: b.weekdays.includes(wd) ? b.weekdays.filter((x) => x !== wd) : [...b.weekdays, wd] });
 
+  const setFirstAnchor = (patch: Partial<{ date: string; no: number }>) => {
+    if (!b.lesson) return;
+    const [first, ...rest] = b.lesson.anchors;
+    setB({ ...b, lesson: { ...b.lesson, anchors: [{ ...(first ?? { date: '', no: 1 }), ...patch }, ...rest] } });
+  };
+
   return (
     <section className="card">
-      <h2>{isNew ? '予定を追加' : '予定を直す'}</h2>
-      <div className="row">
-        {PRESETS.map((p) => (
-          <button key={p} className={`chip ${b.title === p ? 'on' : ''}`} onClick={() => setB({ ...b, title: p })}>
-            {p}
-          </button>
-        ))}
-      </div>
-      <label>
-        名前
-        <input value={b.title} onChange={(e) => setB({ ...b, title: e.target.value })} placeholder="例：スイミング" />
-      </label>
+      <h2>{mode === 'test' ? (isNew ? 'テストを追加' : 'テストを直す') : isNew ? '予定を追加' : '予定を直す'}</h2>
+
+      {mode !== 'test' && (
+        <>
+          <div className="row">
+            <button className={`chip ${mode === 'weekly' ? 'on' : ''}`} onClick={() => setMode('weekly')}>
+              毎週
+            </button>
+            <button className={`chip ${mode === 'once' ? 'on' : ''}`} onClick={() => setMode('once')}>
+              1日だけ
+            </button>
+          </div>
+          <div className="row">
+            {PRESETS.map((p) => (
+              <button key={p} className={`chip ${b.title === p ? 'on' : ''}`} onClick={() => setB({ ...b, title: p })}>
+                {p}
+              </button>
+            ))}
+          </div>
+          <label>
+            名前
+            <input value={b.title} onChange={(e) => setB({ ...b, title: e.target.value })} placeholder="例：スイミング" />
+          </label>
+        </>
+      )}
+
+      {mode === 'test' && (
+        <>
+          <div className="label">テストの種類</div>
+          <div className="row">
+            {TEST_KINDS.map((k) => (
+              <button key={k} className={`chip ${testKind === k ? 'on' : ''}`} onClick={() => setB({ ...b, test: { ...b.test, kind: k } })}>
+                {k}
+              </button>
+            ))}
+          </div>
+          <div className="grid2">
+            <label>
+              種類（ほかのテストのときは書きかえる）
+              <input value={testKind} onChange={(e) => setB({ ...b, test: { ...b.test, kind: e.target.value } })} />
+            </label>
+            <label>
+              第何回（なければ空）
+              <input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                value={b.test?.no ?? ''}
+                onChange={(e) => setB({ ...b, test: { kind: testKind, no: e.target.value ? Math.max(1, Number(e.target.value)) : undefined } })}
+              />
+            </label>
+          </div>
+          <p className="muted small">表示：{testName({ ...b, test: { kind: testKind, no: b.test?.no } })}</p>
+        </>
+      )}
+
       <div className="grid2">
-        <label>
-          はじまり
-          <input
-            type="time"
-            step={300}
-            value={timeValue(b.start)}
-            onChange={(e) => {
-              const m = parseTime(e.target.value);
-              if (m !== null) setB({ ...b, start: m });
-            }}
-          />
-        </label>
-        <label>
-          おわり
-          <input
-            type="time"
-            step={300}
-            value={timeValue(b.end)}
-            onChange={(e) => {
-              const m = parseTime(e.target.value);
-              if (m !== null) setB({ ...b, end: m });
-            }}
-          />
-        </label>
+        <TimeInput label="はじまり" value={b.start} onChange={(start) => setB({ ...b, start })} />
+        <TimeInput label="おわり" value={b.end} onChange={(end) => setB({ ...b, end })} />
       </div>
       {b.end <= b.start && <p className="warn">おわりの時刻を、はじまりより後にしてください。</p>}
 
-      <div className="row">
-        <button className={`chip ${mode === 'weekly' ? 'on' : ''}`} onClick={() => setMode('weekly')}>
-          毎週
-        </button>
-        <button className={`chip ${mode === 'once' ? 'on' : ''}`} onClick={() => setMode('once')}>
-          1日だけ
-        </button>
-      </div>
-      {mode === 'weekly' ? (
-        <div className="row">
-          {ORDER.map((wd) => (
-            <button key={wd} className={`chip day ${b.weekdays.includes(wd) ? 'on' : ''}`} onClick={() => toggleDay(wd)}>
-              {WEEKDAYS[wd]}
-            </button>
+      {mode === 'weekly' && (
+        <>
+          <div className="row">
+            {ORDER.map((wd) => (
+              <button key={wd} className={`chip day ${b.weekdays.includes(wd) ? 'on' : ''}`} onClick={() => toggleDay(wd)}>
+                {WEEKDAYS[wd]}
+              </button>
+            ))}
+          </div>
+
+          <label className="check">
+            <input type="checkbox" checked={hasPeriod} onChange={(e) => setHasPeriod(e.target.checked)} />
+            期間を決める（夏休みだけ・夏休みの前まで、など）
+          </label>
+          {hasPeriod && (
+            <div className="grid2">
+              <label>
+                いつから（空ならずっと前から）
+                <input type="date" value={b.from ?? ''} onChange={(e) => setB({ ...b, from: e.target.value || undefined })} />
+              </label>
+              <label>
+                いつまで（空ならずっと先まで）
+                <input type="date" value={b.to ?? ''} onChange={(e) => setB({ ...b, to: e.target.value || undefined })} />
+              </label>
+            </div>
+          )}
+          {hasPeriod && b.from && b.to && b.from > b.to && <p className="warn">「いつまで」を「いつから」より後にしてください。</p>}
+
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={!!b.lesson}
+              onChange={(e) =>
+                setB({ ...b, lesson: e.target.checked ? { name: SUBJECTS[0].name, anchors: [{ date: '', no: 1 }] } : undefined })
+              }
+            />
+            塾の授業（第◯回を自動で数える）
+          </label>
+          {b.lesson && (
+            <div className="subform">
+              <div className="row">
+                {SUBJECTS.filter((s) => s.name !== 'その他').map((s) => (
+                  <button
+                    key={s.name}
+                    className={`chip ${b.lesson!.name === s.name ? 'on' : ''}`}
+                    style={{ background: b.lesson!.name === s.name ? s.color : undefined }}
+                    onClick={() => setB({ ...b, lesson: { ...b.lesson!, name: s.name } })}>
+                    {s.name}
+                  </button>
+                ))}
+              </div>
+              <label>
+                授業の名前
+                <input value={b.lesson.name} onChange={(e) => setB({ ...b, lesson: { ...b.lesson!, name: e.target.value } })} />
+              </label>
+              <div className="grid2">
+                <label>
+                  この日の授業が
+                  <input type="date" value={firstAnchor?.date ?? ''} onChange={(e) => setFirstAnchor({ date: e.target.value })} />
+                </label>
+                <label>
+                  第何回
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    value={firstAnchor?.no ?? 1}
+                    onChange={(e) => setFirstAnchor({ no: Math.max(1, Number(e.target.value) || 1) })}
+                  />
+                </label>
+              </div>
+              <p className="muted small">
+                あとは毎週1回ずつ進みます。休みの週は「計画」でその日の予定をタップして「この日は休み」にしてください。
+                {firstAnchor?.date &&
+                  (() => {
+                    const next = Array.from({ length: 4 }, (_, i) => addDays(firstAnchor.date, i * 7)).map(
+                      (d) => `${fmtDate(d)} 第${lessonNo({ ...b, weekdays: b.weekdays, date: undefined }, d) ?? '-'}回`,
+                    );
+                    return ` 例：${next.join('、')}`;
+                  })()}
+              </p>
+              {(b.lesson.anchors.length > 1) && (
+                <p className="muted small">
+                  途中で直した回：
+                  {b.lesson.anchors.slice(1).map((a) => (
+                    <span key={a.date} className="skip">
+                      {fmtDate(a.date)} 第{a.no}回
+                      <button
+                        className="link"
+                        onClick={() => setB({ ...b, lesson: { ...b.lesson!, anchors: b.lesson!.anchors.filter((x) => x !== a) } })}>
+                        取り消す
+                      </button>
+                    </span>
+                  ))}
+                </p>
+              )}
+            </div>
+          )}
+        </>
+      )}
+
+      {(mode === 'once' || mode === 'test') && (
+        <label>
+          日付
+          <input type="date" value={b.date ?? ''} onChange={(e) => setB({ ...b, date: e.target.value || undefined })} />
+        </label>
+      )}
+
+      {mode === 'test' && isNew && (
+        <label>
+          くり返し
+          <select value={repeat} onChange={(e) => setRepeat(Number(e.target.value))}>
+            <option value={1}>この1回だけ</option>
+            {Array.from({ length: 11 }, (_, i) => i + 2).map((n) => (
+              <option key={n} value={n}>
+                2週間ごとに {n} 回分（{b.test?.no ? `第${b.test.no}〜${b.test.no + n - 1}回、` : ''}〜{b.date ? fmtDate(addDays(b.date, (n - 1) * 14)) : ''}）
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      {(b.skips?.length ?? 0) > 0 && (
+        <p className="muted small">
+          休みにした日：
+          {b.skips!.map((d) => (
+            <span key={d} className="skip">
+              {fmtDate(d)}
+              <button className="link" onClick={() => setB({ ...b, skips: b.skips!.filter((x) => x !== d) })}>
+                取り消す
+              </button>
+            </span>
           ))}
-        </div>
-      ) : (
-        <input type="date" value={b.date ?? ''} onChange={(e) => setB({ ...b, date: e.target.value || undefined })} />
+        </p>
       )}
 
       {isNew &&
@@ -177,7 +442,7 @@ function BlockForm({ draft, isNew, onClose }: { draft: Block; isNew: boolean; on
           <button
             className="btn danger small"
             onClick={() => {
-              if (!confirm(`「${b.title}」を消しますか？`)) return;
+              if (!confirm(`「${mode === 'test' ? testName(b) : b.title}」を消しますか？`)) return;
               apply([del('blocks', b.id)]);
               onClose();
             }}>

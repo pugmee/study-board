@@ -729,3 +729,62 @@ select {
     width: 116px;
   }
 }
+
+/* ---------------------------------------------------------- 予定の種類（授業・テスト・期間） */
+
+.block {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.block.lesson {
+  background: repeating-linear-gradient(135deg, #cfd6e4 0 6px, #dbe1ec 6px 12px);
+  color: #34405a;
+  font-weight: 700;
+}
+.block.test {
+  background: #ffe0dd;
+  color: var(--danger);
+  font-weight: 700;
+}
+.block.selected {
+  outline: 3px solid var(--text);
+  z-index: 2;
+}
+.no-input {
+  width: 72px;
+  text-align: center;
+}
+.block-row.lesson {
+  background: #dbe1ec;
+}
+.block-row.test {
+  background: #ffe9e6;
+  color: var(--danger);
+  font-weight: 700;
+}
+.block-row.test.deadline {
+  outline: 2px solid var(--danger);
+}
+.period-tag {
+  margin-left: 6px;
+  font-size: 12px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+.skip {
+  margin-left: 8px;
+  white-space: nowrap;
+}
+.link.left {
+  align-self: flex-start;
+  padding: 0;
+}
+.dayhead .tags {
+  flex-wrap: wrap;
+}
+details summary {
+  cursor: pointer;
+  margin-bottom: 6px;
+}

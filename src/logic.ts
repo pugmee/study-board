@@ -1,16 +1,17 @@
 // 空き時間・宿題の進み具合・おすすめ（アラート）の計算
 
-import { addDays, diffDays, fmtDate, fmtMinutes, nowMinutes, toKey, weekday } from './date';
-import type { Block, FamilyData, Piece, Task } from './types';
+import { addDays, diffDays, fmtDate, fmtMinutes, nowMinutes, toKey } from './date';
+import { blocksOn } from './schedule';
+import type { FamilyData, Piece, Task } from './types';
 
 // ------------------------------------------------------------ 教科
 
 export const SUBJECTS: { name: string; color: string; weekday: number }[] = [
-  { name: '国語', color: '#ffb3c1', weekday: 1 },
-  { name: '算数', color: '#a9d4ff', weekday: 3 },
-  { name: '理科', color: '#b4ecb9', weekday: 5 },
-  { name: '社会', color: '#ffdb8f', weekday: 5 },
-  { name: 'その他', color: '#dccfff', weekday: 1 },
+  { name: '国語', color: '#ffe27a', weekday: 1 }, // 黄
+  { name: '算数', color: '#9fcbff', weekday: 3 }, // 青
+  { name: '理科', color: '#d4bdff', weekday: 5 }, // 紫
+  { name: '社会', color: '#a9e5a4', weekday: 5 }, // 緑
+  { name: 'その他', color: '#ffc9d6', weekday: 1 },
 ];
 
 export const subjectColor = (name: string) => SUBJECTS.find((s) => s.name === name)?.color ?? '#e3e3e3';
@@ -22,12 +23,6 @@ export function newId(): string {
 // ------------------------------------------------------------ 空き時間
 
 export type Interval = [start: number, end: number];
-
-/** その日に当てはまる「勉強できない時間」 */
-export function blocksOn(blocks: Block[], kidId: string, date: string): Block[] {
-  const wd = weekday(date);
-  return blocks.filter((b) => b.kidId === kidId && (b.date ? b.date === date : b.weekdays.includes(wd)));
-}
 
 function subtract(list: Interval[], [s, e]: Interval): Interval[] {
   const out: Interval[] = [];

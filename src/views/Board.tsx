@@ -1,28 +1,33 @@
 import { useState } from 'react';
 
 import { Sticky } from '../components/Sticky';
-import { addDays, fmtDate, fmtMinutes, fmtTime, fromKey, nowMinutes, periodDays, testOnOrAfter, toKey, WEEKDAYS } from '../date';
-import { advise, blocksOn, freeIntervals, isOverdue, newId, progress, room, subjectColor, sumFree, worst } from '../logic';
+import { fmtDate, fmtMinutes, fmtTime, fromKey, nowMinutes, toKey, WEEKDAYS } from '../date';
+import { blockLabel, blocksOn, followingTest, lessonNo, nextTest, periodOf, prevTest, testName } from '../schedule';
+import { advise, freeIntervals, isOverdue, newId, progress, room, subjectColor, sumFree, worst } from '../logic';
 import { del, put, useApp } from '../store';
-import type { Piece } from '../types';
+import type { Block, Piece } from '../types';
 
 /** 15分あたりの高さ（px） */
 const ROW = 14;
 const STEP = 15;
 const CHUNKS = [15, 30, 45, 60, 90];
 
-type Selection = { kind: 'task'; taskId: string; chunk: number } | { kind: 'piece'; pieceId: string; moving: boolean } | null;
+type Selection =
+  | { kind: 'task'; taskId: string; chunk: number }
+  | { kind: 'piece'; pieceId: string; moving: boolean }
+  | { kind: 'block'; blockId: string; date: string }
+  | null;
 
 /** 計画：宿題の付箋を、空いている時間に貼る */
 export function Board() {
   const { data, kid, now, apply } = useApp();
   const today = toKey(now);
-  const [test, setTest] = useState(() => testOnOrAfter(data.settings.testDate, today));
+  const [test, setTest] = useState(() => nextTest(data, kid.id, today));
   const [sel, setSel] = useState<Selection>(null);
   const [message, setMessage] = useState('');
 
   const { dayStart, dayEnd } = data.settings;
-  const days = periodDays(test);
+  const days = periodOf(data, kid.id, test);
   const height = ((dayEnd - dayStart) / STEP) * ROW;
   const advice = advise(data, kid.id, now);
 
@@ -37,6 +42,12 @@ export function Board() {
   const pieceTask = selPiece && data.tasks.find((t) => t.id === selPiece.taskId);
   // 付箋を選んでいるときは、その宿題ができる日（出た日〜締め切り）を目立たせる
   const focus = selTask?.t ?? (sel?.kind === 'piece' && sel.moving ? pieceTask : undefined);
+
+  const selBlock = sel?.kind === 'block' ? data.blocks.find((b) => b.id === sel.blockId) : undefined;
+  const testTitle = (date: string) => {
+    const b = blocksOn(data.blocks, kid.id, date).find((x) => x.test);
+    return b ? testName(b) : 'テスト';
+  };
 
   const pickTask = (taskId: string, unplaced: number) => {
     setMessage('');
@@ -79,14 +90,14 @@ export function Board() {
   return (
     <div className="board">
       <div className="period">
-        <button className="btn sub small" onClick={() => setTest(addDays(test, -14))}>
+        <button className="btn sub small" onClick={() => setTest(prevTest(data, kid.id, test))}>
           ◀ 前
         </button>
         <div className="period-title">
           {fmtDate(days[0])}〜{fmtDate(test)}
-          <span className="muted">（テスト {fmtDate(test)}）</span>
+          <span className="muted">（{testTitle(test)} {fmtDate(test)}）</span>
         </div>
-        <button className="btn sub small" onClick={() => setTest(addDays(test, 14))}>
+        <button className="btn sub small" onClick={() => setTest(followingTest(data, kid.id, test))}>
           次 ▶
         </button>
       </div>
@@ -154,6 +165,17 @@ export function Board() {
               }}
             />
           )}
+          {sel?.kind === 'block' && selBlock && (
+            <BlockActions
+              block={selBlock}
+              date={sel.date}
+              onSave={(b, text) => {
+                apply([put('blocks', b)]);
+                setSel(null);
+                setMessage(text);
+              }}
+            />
+          )}
           {message && <p className="message">{message}</p>}
           {sel && (
             <button className="btn sub small" onClick={() => setSel(null)}>
@@ -178,7 +200,13 @@ export function Board() {
                   {fromKey(d).getMonth() + 1}/{fromKey(d).getDate()}({WEEKDAYS[wd]})
                 </div>
                 <div className="tags">
-                  {d === test && <span className="tag test">テスト</span>}
+                  {blocksOn(data.blocks, kid.id, d)
+                    .filter((b) => b.test)
+                    .map((b) => (
+                      <span key={b.id} className="tag test">
+                        {testName(b)}
+                      </span>
+                    ))}
                   {focus && d === focus.due && <span className="tag due">〆切</span>}
                   {focus && d === focus.issued && <span className="tag issued">出る日</span>}
                 </div>
@@ -206,12 +234,19 @@ export function Board() {
               {blocksOn(data.blocks, kid.id, d).map((b) => (
                 <div
                   key={b.id}
-                  className="block"
+                  className={`block ${b.test ? 'test' : ''} ${b.lesson ? 'lesson' : ''} ${sel?.kind === 'block' && sel.blockId === b.id && sel.date === d ? 'selected' : ''}`}
+                  onClick={(e) => {
+                    // 付箋を貼ろうとしているときは、日のタップとして扱う（予定の上には貼れないと案内する）
+                    if (sel?.kind === 'task' || (sel?.kind === 'piece' && sel.moving)) return;
+                    e.stopPropagation();
+                    setMessage('');
+                    setSel({ kind: 'block', blockId: b.id, date: d });
+                  }}
                   style={{
                     top: ((Math.max(b.start, dayStart) - dayStart) / STEP) * ROW,
                     height: ((Math.min(b.end, dayEnd) - Math.max(b.start, dayStart)) / STEP) * ROW,
                   }}>
-                  {b.title}
+                  {blockLabel(b, d)}
                 </div>
               ))}
               {data.pieces
@@ -290,6 +325,69 @@ function PieceActions({
           </button>
           <button className="btn sub" onClick={onRemove}>
             はがす
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** 時間割の予定をタップしたとき：この日は休み・授業の回を直す */
+function BlockActions({ block, date, onSave }: { block: Block; date: string; onSave: (b: Block, message: string) => void }) {
+  const current = lessonNo(block, date);
+  const [no, setNo] = useState(current ?? 1);
+  return (
+    <>
+      <div>
+        <b>{blockLabel(block, date)}</b>
+        <span className="muted">
+          （{fmtDate(date)} {fmtTime(block.start)}〜{fmtTime(block.end)}）
+        </span>
+      </div>
+      <div className="row">
+        <button
+          className="btn sub"
+          onClick={() =>
+            onSave(
+              { ...block, skips: [...(block.skips ?? []), date] },
+              block.date
+                ? 'この日の予定を外しました。'
+                : `${fmtDate(date)}を休みにしました。${block.lesson ? 'このあとの授業の回は1つずつずれます。' : ''}予定タブで元にもどせます。`,
+            )
+          }>
+          この日は休み
+        </button>
+      </div>
+      {block.lesson && (
+        <div className="row">
+          <span>この日を 第</span>
+          <input
+            type="number"
+            inputMode="numeric"
+            className="no-input"
+            value={no}
+            min={1}
+            onChange={(e) => setNo(Math.max(1, Number(e.target.value) || 1))}
+          />
+          <span>回にする</span>
+          <button
+            className="btn sub"
+            disabled={no === current}
+            onClick={() =>
+              onSave(
+                {
+                  ...block,
+                  lesson: {
+                    ...block.lesson!,
+                    anchors: [...block.lesson!.anchors.filter((a) => a.date !== date), { date, no }].sort((a, b) =>
+                      a.date.localeCompare(b.date),
+                    ),
+                  },
+                },
+                `${fmtDate(date)}を第${no}回にしました。このあとの回もここから数えます。`,
+              )
+            }>
+            直す
           </button>
         </div>
       )}

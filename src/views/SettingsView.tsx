@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { fmtDate, parseTime, testOnOrAfter, timeValue, todayKey, weekday } from '../date';
+import { parseTime, timeValue, weekday } from '../date';
 import { familyLink } from '../family';
 import { newId } from '../logic';
 import { put, useApp } from '../store';
@@ -12,7 +12,6 @@ export function SettingsView({ onLeave }: { onLeave: () => void }) {
   const [newKid, setNewKid] = useState('');
   const [message, setMessage] = useState('');
   const link = familyLink(fid);
-  const nextTest = testOnOrAfter(settings.testDate, todayKey());
 
   const copy = async () => {
     try {
@@ -64,9 +63,9 @@ export function SettingsView({ onLeave }: { onLeave: () => void }) {
       </section>
 
       <section className="card">
-        <h2>テストの日</h2>
+        <h2>育成テストの目安</h2>
         <p className="muted">
-          2週間ごとの土曜日にテストがある前提です。どれか1回分のテストの日を入れてください。次のテストは {fmtDate(nextTest)} です。
+          宿題の締め切りは、「予定」タブに登録した育成テストの前日です。育成テストを登録していない時期は、ここで決めた日から2週間ごとの土曜日を育成テストとして考えます。
         </p>
         <input
           type="date"

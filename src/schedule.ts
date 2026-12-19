@@ -19,6 +19,11 @@ export function blocksOn(blocks: Block[], kidId: string, date: string): Block[] 
   return blocks.filter((b) => b.kidId === kidId && occursOn(b, date));
 }
 
+/** その日の予定の時間（この日だけ変えていれば、そちら） */
+export function blockTime(b: Block, date: string): { start: number; end: number } {
+  return b.overrides?.[date] ?? { start: b.start, end: b.end };
+}
+
 /** 授業の回（数えられないときは null） */
 export function lessonNo(b: Block, date: string): number | null {
   if (!b.lesson || !occursOn(b, date)) return null;

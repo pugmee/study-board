@@ -18,6 +18,8 @@ export type Block = {
   to?: string;
   /** 休みの日（この日はこの予定がない） */
   skips?: string[];
+  /** この日だけ時間が違う（早く帰る日など） */
+  overrides?: Record<string, { start: number; end: number }>;
   /** 塾の授業：回を自動で数える */
   lesson?: Lesson;
   /** テスト（1日だけの予定） */
@@ -50,6 +52,10 @@ export type Template = {
   minutes: number;
   /** 宿題が出る曜日（授業の曜日） */
   weekday: number;
+  /** 塾の授業（予定）のあとに毎回出る宿題なら、その予定の id。授業の日に自動で宿題を作る */
+  lessonBlockId?: string;
+  /** この日より前の授業の分は自動で作らない（ひな形を作った日の1週間前） */
+  since?: string;
   order: number;
 };
 
@@ -67,6 +73,13 @@ export type Task = {
   /** 全部終わった */
   done: boolean;
   templateId?: string;
+  /** 塾の授業から自動で作った宿題 */
+  auto?: boolean;
+  /** 名前・締め切りを手で直した（自動で直さない） */
+  titleEdited?: boolean;
+  dueEdited?: boolean;
+  /** 消した（自動で作った宿題を、もう一度作らないために残す） */
+  deleted?: boolean;
   createdAt: number;
 };
 
@@ -107,6 +120,8 @@ export type FamilyData = {
   templates: Template[];
   tasks: Task[];
   pieces: Piece[];
+  /** 消した宿題の id（自動で作り直さないため）。tasks には入らない */
+  hiddenTaskIds: string[];
 };
 
 export type Col = 'kids' | 'blocks' | 'templates' | 'tasks' | 'pieces';

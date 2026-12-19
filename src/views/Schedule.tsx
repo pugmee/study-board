@@ -418,6 +418,27 @@ function BlockForm({
           ))}
         </p>
       )}
+      {Object.keys(b.overrides ?? {}).length > 0 && (
+        <p className="muted small">
+          この日だけ時間を変えた日：
+          {Object.entries(b.overrides!)
+            .sort(([x], [y]) => x.localeCompare(y))
+            .map(([d, t]) => (
+              <span key={d} className="skip">
+                {fmtDate(d)} {fmtTime(t.start)}〜{fmtTime(t.end)}
+                <button
+                  className="link"
+                  onClick={() => {
+                    const overrides = { ...b.overrides };
+                    delete overrides[d];
+                    setB({ ...b, overrides });
+                  }}>
+                  取り消す
+                </button>
+              </span>
+            ))}
+        </p>
+      )}
 
       {isNew &&
         others.map((k) => (

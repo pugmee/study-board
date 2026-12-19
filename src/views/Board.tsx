@@ -2,8 +2,8 @@ import { useState } from 'react';
 
 import { ResultBadge, Review } from '../components/Review';
 import { Sticky } from '../components/Sticky';
-import { fmtDate, fmtMinutes, fmtTime, fromKey, nowMinutes, toKey, WEEKDAYS } from '../date';
-import { blockLabel, blocksOn, followingTest, lessonNo, nextTest, periodOf, prevTest, testName } from '../schedule';
+import { fmtDate, fmtMinutes, fmtTime, fromKey, nowMinutes, parseTime, timeValue, toKey, WEEKDAYS } from '../date';
+import { blockLabel, blocksOn, blockTime, followingTest, lessonNo, nextTest, periodOf, prevTest, testName } from '../schedule';
 import { advise, freeIntervals, isOverdue, newId, progress, remainingBefore, RESULTS, room, subjectColor, sumFree, worst } from '../logic';
 import { del, put, useApp } from '../store';
 import type { Block, Piece, Task } from '../types';
@@ -183,6 +183,11 @@ export function Board() {
                 setSel(null);
                 setMessage(text);
               }}
+              onDelete={() => {
+                apply([del('blocks', selBlock.id)]);
+                setSel(null);
+                setMessage('予定を消しました。');
+              }}
             />
           )}
           {message && <p className="message">{message}</p>}
@@ -251,10 +256,8 @@ export function Board() {
                     setMessage('');
                     setSel({ kind: 'block', blockId: b.id, date: d });
                   }}
-                  style={{
-                    top: ((Math.max(b.start, dayStart) - dayStart) / STEP) * ROW,
-                    height: ((Math.min(b.end, dayEnd) - Math.max(b.start, dayStart)) / STEP) * ROW,
-                  }}>
+                  style={blockStyle(blockTime(b, d), dayStart, dayEnd)}>
+                  {b.overrides?.[d] && '⏱ '}
                   {blockLabel(b, d)}
                 </div>
               ))}
@@ -359,31 +362,86 @@ function PieceActions({
   );
 }
 
-/** 時間割の予定をタップしたとき：この日は休み・授業の回を直す */
-function BlockActions({ block, date, onSave }: { block: Block; date: string; onSave: (b: Block, message: string) => void }) {
+/** 時間割の上の予定の位置 */
+function blockStyle(t: { start: number; end: number }, dayStart: number, dayEnd: number) {
+  const top = Math.max(t.start, dayStart);
+  return {
+    top: ((top - dayStart) / STEP) * ROW,
+    height: Math.max(0, ((Math.min(t.end, dayEnd) - top) / STEP) * ROW),
+  };
+}
+
+/** 時間割の予定をタップしたとき：この日だけ時間を変える・休み・授業の回を直す */
+function BlockActions({
+  block,
+  date,
+  onSave,
+  onDelete,
+}: {
+  block: Block;
+  date: string;
+  onSave: (b: Block, message: string) => void;
+  onDelete: () => void;
+}) {
+  const time = blockTime(block, date);
+  const [start, setStart] = useState(time.start);
+  const [end, setEnd] = useState(time.end);
   const current = lessonNo(block, date);
   const [no, setNo] = useState(current ?? 1);
+  const once = !!block.date;
+  const overridden = !!block.overrides?.[date];
+
+  const saveTime = () => {
+    if (once) return onSave({ ...block, start, end }, '時間を変えました。');
+    const overrides = { ...block.overrides, [date]: { start, end } };
+    onSave({ ...block, overrides }, `${fmtDate(date)}だけ ${fmtTime(start)}〜${fmtTime(end)} にしました。`);
+  };
+  const resetTime = () => {
+    const overrides = { ...block.overrides };
+    delete overrides[date];
+    onSave({ ...block, overrides }, 'いつもの時間にもどしました。');
+  };
+
   return (
     <>
       <div>
         <b>{blockLabel(block, date)}</b>
         <span className="muted">
-          （{fmtDate(date)} {fmtTime(block.start)}〜{fmtTime(block.end)}）
+          （{fmtDate(date)} {fmtTime(time.start)}〜{fmtTime(time.end)}
+          {overridden && `・いつもは ${fmtTime(block.start)}〜${fmtTime(block.end)}`}）
         </span>
       </div>
       <div className="row">
-        <button
-          className="btn sub"
-          onClick={() =>
-            onSave(
-              { ...block, skips: [...(block.skips ?? []), date] },
-              block.date
-                ? 'この日の予定を外しました。'
-                : `${fmtDate(date)}を休みにしました。${block.lesson ? 'このあとの授業の回は1つずつずれます。' : ''}予定タブで元にもどせます。`,
-            )
-          }>
-          この日は休み
+        <span>{once ? '時間を変える' : 'この日だけ'}</span>
+        <input type="time" step={300} className="time-input" value={timeValue(start)} onChange={(e) => setStart(parseTime(e.target.value) ?? start)} />
+        <span>〜</span>
+        <input type="time" step={300} className="time-input" value={timeValue(end)} onChange={(e) => setEnd(parseTime(e.target.value) ?? end)} />
+        <button className="btn sub" disabled={end <= start || (start === time.start && end === time.end)} onClick={saveTime}>
+          変える
         </button>
+        {overridden && (
+          <button className="link" onClick={resetTime}>
+            いつもの時間にもどす
+          </button>
+        )}
+      </div>
+      <div className="row">
+        {once ? (
+          <button className="btn danger small" onClick={() => confirm('この予定を消しますか？') && onDelete()}>
+            この予定を消す
+          </button>
+        ) : (
+          <button
+            className="btn sub"
+            onClick={() =>
+              onSave(
+                { ...block, skips: [...(block.skips ?? []), date] },
+                `${fmtDate(date)}を休みにしました。${block.lesson ? 'このあとの授業の回は1つずつずれます。' : ''}予定タブで元にもどせます。`,
+              )
+            }>
+            この日は休み（消す）
+          </button>
+        )}
       </div>
       {block.lesson && (
         <div className="row">

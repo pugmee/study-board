@@ -1,7 +1,7 @@
 // 空き時間・宿題の進み具合・おすすめ（アラート）の計算
 
 import { addDays, diffDays, fmtDate, fmtMinutes, nowMinutes, toKey } from './date';
-import { blocksOn } from './schedule';
+import { blockTime, blocksOn } from './schedule';
 import type { FamilyData, Piece, PieceStatus, Task } from './types';
 
 // ------------------------------------------------------------ 教科
@@ -45,7 +45,10 @@ export function freeIntervals(
   exceptPieceId?: string,
 ): Interval[] {
   let list: Interval[] = [[data.settings.dayStart, data.settings.dayEnd]];
-  for (const b of blocksOn(data.blocks, kidId, date)) list = subtract(list, [b.start, b.end]);
+  for (const b of blocksOn(data.blocks, kidId, date)) {
+    const { start, end } = blockTime(b, date);
+    list = subtract(list, [start, end]);
+  }
   if (withPieces) {
     for (const p of data.pieces) {
       if (p.kidId === kidId && p.date === date && p.id !== exceptPieceId && p.status !== 'skipped') list = subtract(list, [p.start, p.start + p.minutes]);

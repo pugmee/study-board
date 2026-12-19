@@ -25,7 +25,9 @@ export function Tasks() {
     .sort((a, b) => a.issued.localeCompare(b.issued) || a.subject.localeCompare(b.subject));
 
   // ひな形から、このテストの分をまとめて作る（もう登録してあるものは作らない）
-  const missing = templates.flatMap((tp) =>
+  const missing = templates
+    .filter((tp) => !tp.lessonBlockId)
+    .flatMap((tp) =>
     issueDays(data, kid.id, test)
       .filter((d) => weekday(d) === tp.weekday)
       .filter((d) => !data.tasks.some((t) => t.templateId === tp.id && t.issued === d))
@@ -171,12 +173,19 @@ function TaskForm({ task, isNew, onClose }: { task: Task; isNew: boolean; onClos
   const pieces = data.pieces.filter((p) => p.taskId === t.id);
 
   const save = () => {
-    apply([put('tasks', { ...t, title: t.title.trim() })]);
+    const title = t.title.trim();
+    // 自動で作った宿題は、手で直したところを覚えておき、自動では直さない
+    const marks = t.auto
+      ? { titleEdited: t.titleEdited || title !== task.title, dueEdited: t.due !== autoDue }
+      : {};
+    apply([put('tasks', { ...t, title, ...marks })]);
     onClose();
   };
   const remove = () => {
     if (!confirm(`「${t.title}」を消しますか？貼ってある付箋（${pieces.length}枚）も消えます。`)) return;
-    apply([del('tasks', t.id), ...pieces.map((p) => del('pieces', p.id))]);
+    // 自動で作った宿題は、また作られないように「消した」印を残す
+    const removeTask = t.auto ? put('tasks', { ...t, deleted: true }) : del('tasks', t.id);
+    apply([removeTask, ...pieces.map((p) => del('pieces', p.id))]);
     onClose();
   };
 

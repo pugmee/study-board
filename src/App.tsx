@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { autoTaskChanges } from './auto';
 import { createFamily, subscribeFamily, write, type Change, type FamilyState } from './cloud';
 import { addDays, todayKey, weekday } from './date';
 import { loadFamily, loadKid, parseFamilyId, saveFamily, saveKid, takeFamilyIdFromUrl } from './family';
@@ -7,6 +8,7 @@ import { newId } from './logic';
 import { AppContext, put, type App as AppValue } from './store';
 import type { Settings } from './types';
 import { Board } from './views/Board';
+import { Progress } from './views/Progress';
 import { Records } from './views/Records';
 import { Schedule } from './views/Schedule';
 import { SettingsView } from './views/SettingsView';
@@ -94,11 +96,12 @@ function Welcome({ onStart }: { onStart: (fid: string) => void }) {
 
 // ------------------------------------------------------------ 家族の記録を開いたあと
 
-type Tab = 'today' | 'board' | 'tasks' | 'records' | 'schedule' | 'settings';
+type Tab = 'today' | 'board' | 'tasks' | 'progress' | 'records' | 'schedule' | 'settings';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'today', label: '今日' },
   { id: 'board', label: '計画' },
   { id: 'tasks', label: '宿題' },
+  { id: 'progress', label: '進捗' },
   { id: 'records', label: '記録' },
   { id: 'schedule', label: '予定' },
   { id: 'settings', label: '設定' },
@@ -122,6 +125,13 @@ function FamilyApp({ fid, onLeave }: { fid: string; onLeave: () => void }) {
   const now = useNow();
 
   useEffect(() => subscribeFamily(fid, setState), [fid]);
+
+  // 塾の授業のあとに出る宿題を、自動で作る（ネットにつながって最新の記録があるときだけ）
+  useEffect(() => {
+    if (state.status !== 'ready' || state.offline) return;
+    const changes = autoTaskChanges(state.data, todayKey());
+    if (changes.length > 0) write(fid, changes, (e) => setWriteError(String(e)));
+  }, [state, fid]);
   useEffect(() => {
     const t = setTimeout(() => setSlow(true), 12_000);
     return () => clearTimeout(t);
@@ -200,6 +210,7 @@ function FamilyApp({ fid, onLeave }: { fid: string; onLeave: () => void }) {
             {tab === 'today' && <Today goBoard={() => setTab('board')} />}
             {tab === 'board' && <Board />}
             {tab === 'tasks' && <Tasks />}
+            {tab === 'progress' && <Progress />}
             {tab === 'records' && <Records />}
             {tab === 'schedule' && <Schedule />}
             {tab === 'settings' && <SettingsView onLeave={onLeave} />}

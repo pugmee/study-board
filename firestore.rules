@@ -1,0 +1,35 @@
+rules_version = '2';
+
+// このルールは Firebase プロジェクト全体で1つ。麻雀成績アプリと、べんきょう計画アプリの両方を書いている。
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function validId(id) {
+      return id.size() >= 20 && id.size() <= 64;
+    }
+
+    // 麻雀成績（グループ）
+    match /groups/{gid} {
+      allow get, create, update: if signedIn() && validId(gid);
+      allow list, delete: if false;
+
+      match /{collectionName}/{docId} {
+        allow read, write: if signedIn() && validId(gid)
+          && collectionName in ['players', 'sessions', 'games'];
+      }
+    }
+
+    // べんきょう計画（家族）
+    match /families/{fid} {
+      allow get, create, update: if signedIn() && validId(fid);
+      allow list, delete: if false;
+
+      match /{collectionName}/{docId} {
+        allow read, write: if signedIn() && validId(fid)
+          && collectionName in ['kids', 'blocks', 'templates', 'tasks', 'pieces'];
+      }
+    }
+  }
+}

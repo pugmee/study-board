@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { LessonHomework } from '../components/LessonHomework';
 import { MinutesSelect } from '../components/MinutesSelect';
 import { Templates } from '../components/Templates';
 import { fmtDate, fmtMinutes, latestWeekday, toKey, weekday } from '../date';
@@ -15,6 +16,7 @@ export function Tasks() {
   const [test, setTest] = useState(() => nextTest(data, kid.id, today));
   const [editing, setEditing] = useState<Task | null>(null);
   const [showTemplates, setShowTemplates] = useState(false);
+  const [lessonScreen, setLessonScreen] = useState(false);
 
   const testBlock = blocksOn(data.blocks, kid.id, test).find((b) => b.test);
   const testTitle = testBlock ? testName(testBlock) : 'テスト';
@@ -62,6 +64,8 @@ export function Tasks() {
     createdAt: Date.now(),
   });
 
+  if (lessonScreen) return <LessonHomework onClose={() => setLessonScreen(false)} />;
+
   if (editing) {
     return (
       <TaskForm
@@ -101,7 +105,7 @@ export function Tasks() {
           <>
             <div className="label">いつもの宿題から1つ登録</div>
             <div className="row">
-              {templates.map((tp) => (
+              {templates.filter((tp) => !tp.lessonBlockId).map((tp) => (
                 <button
                   key={tp.id}
                   className="chip"
@@ -117,8 +121,11 @@ export function Tasks() {
           <button className="btn sub" onClick={() => setEditing(blank())}>
             ＋ 新しい宿題
           </button>
+          <button className="btn sub" onClick={() => setLessonScreen(true)}>
+            塾の授業の宿題（毎回出る宿題）
+          </button>
           <button className="btn sub" onClick={() => setShowTemplates(!showTemplates)}>
-            {showTemplates ? 'ひな形を閉じる' : 'いつもの宿題（ひな形）を編集'}
+            {showTemplates ? 'ひな形を閉じる' : '曜日で出る宿題（ひな形）'}
           </button>
         </div>
       </section>

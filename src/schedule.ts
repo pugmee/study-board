@@ -36,11 +36,14 @@ export function lessonNo(b: Block, date: string): number | null {
 }
 
 /** 予定の表示名（例：塾 国語 第3回、第2回公開模試） */
+export const isRegular = (b: Block) => !!b.lesson && b.lesson.kind !== 'special';
+
 export function blockLabel(b: Block, date: string): string {
   if (b.test) return testName(b);
   if (b.lesson) {
     const n = lessonNo(b, date);
-    return `${b.title} ${b.lesson.name}${n !== null ? ` 第${n}回` : ''}`;
+    const special = b.lesson.kind === 'special' ? ' 特別' : '';
+    return `${b.title}${special} ${b.lesson.name}${n !== null ? ` 第${n}回` : ''}`;
   }
   return b.title;
 }

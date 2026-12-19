@@ -27,6 +27,8 @@ export type Block = {
 };
 
 export type Lesson = {
+  /** regular=通常授業（回を数え、毎回の宿題を自動で作る） / special=特別授業。ないときは通常授業 */
+  kind?: 'regular' | 'special';
   /** 授業の名前（国語など） */
   name: string;
   /** この日が第◯回（あとの回はここから数える）。日付の順 */
@@ -122,6 +124,8 @@ export type FamilyData = {
   pieces: Piece[];
   /** 消した宿題の id（自動で作り直さないため）。tasks には入らない */
   hiddenTaskIds: string[];
+  /** 消した印のついた宿題（リセットで本当に消すため） */
+  hiddenTasks: Task[];
 };
 
 export type Col = 'kids' | 'blocks' | 'templates' | 'tasks' | 'pieces';

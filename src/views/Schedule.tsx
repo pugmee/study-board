@@ -50,7 +50,7 @@ export function Schedule() {
         {fmtTime(b.start)}〜{fmtTime(b.end)}
       </span>
       {b.title}
-      {b.lesson && ` ${b.lesson.name}`}
+      {b.lesson && ` ${b.lesson.kind === 'special' ? '特別 ' : ''}${b.lesson.name}`}
       {(b.from || b.to) && (
         <span className="period-tag">
           {b.from ? fmtDate(b.from) : ''}〜{b.to ? fmtDate(b.to) : ''}
@@ -67,6 +67,16 @@ export function Schedule() {
         <div className="row">
           <button className="btn" onClick={() => setDraft({ block: blank('weekly'), mode: 'weekly' })}>
             ＋ 予定を追加
+          </button>
+          <button
+            className="btn"
+            onClick={() =>
+              setDraft({
+                block: { ...blank('weekly'), title: '塾', start: 17 * 60, end: 19 * 60, lesson: { name: '国語', kind: 'regular', anchors: [{ date: today, no: 1 }] } },
+                mode: 'weekly',
+              })
+            }>
+            ＋ 塾の授業を追加
           </button>
           <button className="btn" onClick={() => setDraft({ block: blank('test'), mode: 'test' })}>
             ＋ テストを追加
@@ -181,8 +191,8 @@ function BlockForm({
     if (mode === 'once' && !b.date) problems.push('日付を入れてください');
     if (mode === 'weekly' && b.weekdays.length === 0) problems.push('曜日を選んでください');
     if (mode === 'weekly' && b.lesson) {
-      if (!b.lesson.name.trim()) problems.push('授業の名前を入れてください');
-      if (anchors.length === 0 || anchors.some((a) => !a.date)) problems.push('「この日の授業が第◯回」の日付を入れてください');
+      if (!b.lesson.name.trim()) problems.push('授業の名前（国語など）を入れてください');
+      if ((b.lesson.kind !== 'special' && anchors.length === 0) || anchors.some((a) => !a.date)) problems.push('「この日の授業が第◯回」の日付を入れてください');
     }
     if (mode === 'weekly' && hasPeriod && b.from && b.to && b.from > b.to) problems.push('「いつまで」を「いつから」より後にしてください');
   }
@@ -325,16 +335,38 @@ function BlockForm({
           )}
           {hasPeriod && b.from && b.to && b.from > b.to && <p className="warn">「いつまで」を「いつから」より後にしてください。</p>}
 
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={!!b.lesson}
-              onChange={(e) =>
-                setB({ ...b, lesson: e.target.checked ? { name: SUBJECTS[0].name, anchors: [{ date: lastLessonDay(), no: 1 }] } : undefined })
-              }
-            />
-            塾の授業（第◯回を自動で数える）
-          </label>
+          <div className="label">塾の授業</div>
+          <div className="row">
+            <button className={`chip ${!b.lesson ? 'on' : ''}`} onClick={() => setB({ ...b, lesson: undefined })}>
+              授業ではない
+            </button>
+            <button
+              className={`chip ${b.lesson && b.lesson.kind !== 'special' ? 'on' : ''}`}
+              onClick={() =>
+                setB({
+                  ...b,
+                  lesson: {
+                    name: b.lesson?.name ?? SUBJECTS[0].name,
+                    kind: 'regular',
+                    anchors: b.lesson?.anchors.length ? b.lesson.anchors : [{ date: lastLessonDay(), no: 1 }],
+                  },
+                })
+              }>
+              通常授業
+            </button>
+            <button
+              className={`chip ${b.lesson?.kind === 'special' ? 'on' : ''}`}
+              onClick={() => setB({ ...b, lesson: { name: b.lesson?.name ?? '', kind: 'special', anchors: b.lesson?.anchors ?? [] } })}>
+              特別授業
+            </button>
+          </div>
+          <p className="muted small">
+            {!b.lesson
+              ? ''
+              : b.lesson.kind === 'special'
+                ? '特別授業は予定として表示します（毎回の宿題は作りません）。第◯回を数えることもできます。'
+                : '通常授業は第◯回を自動で数えます。「宿題」タブの「塾の授業の宿題」で、毎回出る宿題を決めると、授業の日に付箋が自動でできます。'}
+          </p>
           {b.lesson && (
             <div className="subform">
               <div className="row">
@@ -352,7 +384,19 @@ function BlockForm({
                 授業の名前
                 <input value={b.lesson.name} onChange={(e) => setB({ ...b, lesson: { ...b.lesson!, name: e.target.value } })} />
               </label>
-              <div className="label">回の数え方（学期が変わって第1回にもどる日なども、ここに追加します）</div>
+              {b.lesson.kind === 'special' && (
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={anchors.length > 0}
+                    onChange={(e) =>
+                      setB({ ...b, lesson: { ...b.lesson!, anchors: e.target.checked ? [{ date: lastLessonDay(), no: 1 }] : [] } })
+                    }
+                  />
+                  第◯回を数える
+                </label>
+              )}
+              {anchors.length > 0 && <div className="label">回の数え方（学期が変わって第1回にもどる日なども、ここに追加します）</div>}
               {anchors.map((a, i) => (
                 <div key={i} className="row anchor-row">
                   <input
@@ -373,6 +417,7 @@ function BlockForm({
                   )}
                 </div>
               ))}
+              {anchors.length > 0 && (
               <button
                 className="btn sub small left"
                 onClick={() =>
@@ -380,6 +425,7 @@ function BlockForm({
                 }>
                 ＋ この日から数え直す（学期が変わったときなど）
               </button>
+              )}
               <p className="muted small">
                 あとは毎週1回ずつ進みます。休みの週は「計画」でその日の予定をタップして「この日は休み」にしてください。
                 {firstAnchor?.date &&

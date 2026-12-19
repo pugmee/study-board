@@ -1,9 +1,9 @@
 import { useState } from 'react';
 
-import { parseTime, timeValue, weekday } from '../date';
+import { parseTime, timeValue } from '../date';
 import { familyLink } from '../family';
 import { newId } from '../logic';
-import { put, useApp } from '../store';
+import { del, put, useApp } from '../store';
 
 /** 設定：子ども・テストの日・時間割の時間・家族の端末 */
 export function SettingsView({ onLeave }: { onLeave: () => void }) {
@@ -63,24 +63,6 @@ export function SettingsView({ onLeave }: { onLeave: () => void }) {
       </section>
 
       <section className="card">
-        <h2>育成テストの目安</h2>
-        <p className="muted">
-          宿題の締め切りは、「予定」タブに登録した育成テストの前日です。育成テストを登録していない時期は、ここで決めた日から2週間ごとの土曜日を育成テストとして考えます。
-        </p>
-        <input
-          type="date"
-          value={settings.testDate}
-          onChange={(e) => {
-            const d = e.target.value;
-            if (!d) return;
-            if (weekday(d) !== 6 && !confirm('土曜日ではありませんが、この日にしますか？')) return;
-            apply([{ op: 'settings', settings: { ...settings, testDate: d } }]);
-          }}
-        />
-        <p className="muted small">変えても、登録ずみの宿題の締め切りは変わりません（宿題を直すと変えられます）。</p>
-      </section>
-
-      <section className="card">
         <h2>時間割に出す時間</h2>
         <div className="grid2">
           <label>
@@ -112,6 +94,8 @@ export function SettingsView({ onLeave }: { onLeave: () => void }) {
         </div>
       </section>
 
+      <ResetCard />
+
       <section className="card">
         <h2>家族の端末で使う</h2>
         <p className="muted">
@@ -141,5 +125,54 @@ export function SettingsView({ onLeave }: { onLeave: () => void }) {
         </button>
       </section>
     </>
+  );
+}
+
+/** 予定・宿題のリセット（選んでいる子どもの分だけ。2回確かめてから消す） */
+function ResetCard() {
+  const { data, kid, apply } = useApp();
+  const [message, setMessage] = useState('');
+
+  const twice = (what: string) =>
+    confirm(`${kid.name}の${what}を、全部消しますか？`) &&
+    confirm(`本当に消しますか？\n${kid.name}の${what}は元にもどせません。\nほかの端末からも消えます。`);
+
+  const resetSchedule = () => {
+    if (!twice('予定（学校・塾・習い事・テスト）')) return;
+    const blocks = data.blocks.filter((b) => b.kidId === kid.id);
+    const ids = new Set(blocks.map((b) => b.id));
+    // その授業に結びついた「塾の授業の宿題」の設定も消す
+    const lessonTemplates = data.templates.filter((t) => t.lessonBlockId && ids.has(t.lessonBlockId));
+    apply([...blocks.map((b) => del('blocks', b.id)), ...lessonTemplates.map((t) => del('templates', t.id))]);
+    setMessage(`予定を ${blocks.length} 件消しました。`);
+  };
+
+  const resetTasks = () => {
+    if (!twice('宿題と、貼った付箋（ふりかえりの記録も）')) return;
+    const tasks = [...data.tasks, ...data.hiddenTasks].filter((t) => t.kidId === kid.id);
+    const pieces = data.pieces.filter((p) => p.kidId === kid.id);
+    apply([...tasks.map((t) => del('tasks', t.id)), ...pieces.map((p) => del('pieces', p.id))]);
+    setMessage(`宿題を ${tasks.length} 件、付箋を ${pieces.length} 枚消しました。`);
+  };
+
+  return (
+    <section className="card">
+      <h2>リセット（{kid.name}）</h2>
+      <p className="muted">
+        選んでいる子ども（{kid.name}）の分だけ消します。2回確認してから消します。消したものは元にもどせません。
+      </p>
+      <div className="row">
+        <button className="btn danger" onClick={resetSchedule}>
+          予定を全部消す
+        </button>
+        <button className="btn danger" onClick={resetTasks}>
+          宿題と付箋を全部消す
+        </button>
+      </div>
+      <p className="muted small">
+        ※「宿題と付箋を全部消す」のあとも、塾の通常授業の宿題は、直近の授業の分から自動でまたできます。いらないときは「塾の授業の宿題」の設定も消してください。
+      </p>
+      {message && <p className="message good">{message}</p>}
+    </section>
   );
 }

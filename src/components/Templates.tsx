@@ -3,16 +3,15 @@ import { useState } from 'react';
 import { addDays, todayKey, WEEKDAYS } from '../date';
 import { newId, SUBJECTS, subjectColor } from '../logic';
 import { del, put, useApp } from '../store';
-import type { Block, Template } from '../types';
+import type { Template } from '../types';
 import { MinutesSelect } from './MinutesSelect';
 
 /** いつもの宿題（ひな形）の編集 */
 export function Templates() {
   const { data, kid, apply } = useApp();
-  const list = data.templates.filter((t) => t.kidId === kid.id);
+  // 塾の授業の宿題は「塾の授業の宿題」の画面で扱う
+  const list = data.templates.filter((t) => t.kidId === kid.id && !t.lessonBlockId);
   const [draft, setDraft] = useState<Template | null>(null);
-  // 回を数えている塾の授業（毎週の予定）
-  const lessons = data.blocks.filter((b) => b.kidId === kid.id && b.lesson && !b.date);
 
   const timing = (tp: Template) => {
     if (tp.lessonBlockId) {
@@ -42,19 +41,13 @@ export function Templates() {
 
   return (
     <section className="card">
-      <h2>いつもの宿題（ひな形）</h2>
+      <h2>曜日で出る宿題（ひな形）</h2>
       <p className="muted">
-        毎回出る宿題を登録しておきます。出るタイミングを「塾の授業のあと」にすると、授業の日に付箋が自動でできます（2週間先の分まで）。
-        「曜日」にすると、「まとめて登録」でテストごとに作れます。大きい宿題は「漢字ドリル①」「②」のように分けて登録すると、計画が立てやすくなります。
+        学校など、決まった曜日に出る宿題を登録しておくと、「まとめて登録」でテストごとに作れます。塾の通常授業の宿題は「塾の授業の宿題」で設定してください。
       </p>
-      {lessons.length === 0 && (
-        <p className="muted small">
-          ※「塾の授業のあと」を選ぶには、先に「予定」タブで塾の予定を作り、「塾の授業（第◯回を自動で数える）」にチェックを入れてください。
-        </p>
-      )}
       {list.map((tp) =>
         draft?.id === tp.id ? (
-          <TemplateForm key={tp.id} lessons={lessons} draft={draft} setDraft={setDraft} onSave={() => save(draft)} />
+          <TemplateForm key={tp.id} draft={draft} setDraft={setDraft} onSave={() => save(draft)} />
         ) : (
           <div key={tp.id} className="tpl-row">
             <span className="dot" style={{ background: subjectColor(tp.subject) }} />
@@ -77,7 +70,7 @@ export function Templates() {
         ),
       )}
       {draft && !list.some((t) => t.id === draft.id) ? (
-        <TemplateForm lessons={lessons} draft={draft} setDraft={setDraft} onSave={() => save(draft)} />
+        <TemplateForm draft={draft} setDraft={setDraft} onSave={() => save(draft)} />
       ) : (
         <button className="btn sub" onClick={() => setDraft(blank())}>
           ＋ ひな形を追加
@@ -88,12 +81,10 @@ export function Templates() {
 }
 
 function TemplateForm({
-  lessons,
   draft,
   setDraft,
   onSave,
 }: {
-  lessons: Block[];
   draft: Template;
   setDraft: (t: Template | null) => void;
   onSave: () => void;
@@ -108,9 +99,7 @@ function TemplateForm({
             className={`chip ${draft.subject === s.name ? 'on' : ''}`}
             style={{ background: draft.subject === s.name ? s.color : undefined }}
             onClick={() => {
-              // 教科を選ぶと、その教科の授業があれば「授業のあと」にする
-              const lesson = lessons.find((b) => b.lesson?.name.includes(s.name));
-              setDraft({ ...draft, subject: s.name, weekday: s.weekday, lessonBlockId: lesson?.id });
+              setDraft({ ...draft, subject: s.name, weekday: s.weekday });
             }}>
             {s.name}
           </button>
@@ -126,15 +115,6 @@ function TemplateForm({
               const [kind, v] = e.target.value.split(':');
               setDraft(kind === 'L' ? { ...draft, lessonBlockId: v } : { ...draft, lessonBlockId: undefined, weekday: Number(v) });
             }}>
-            {lessons.length > 0 && (
-              <optgroup label="塾の授業のあと（自動で作る）">
-                {lessons.map((b) => (
-                  <option key={b.id} value={`L:${b.id}`}>
-                    {b.title} {b.lesson?.name}（{b.weekdays.map((w) => WEEKDAYS[w]).join('・')}）
-                  </option>
-                ))}
-              </optgroup>
-            )}
             <optgroup label="曜日（まとめて登録で作る）">
               {WEEKDAYS.map((w, i) => (
                 <option key={i} value={`W:${i}`}>

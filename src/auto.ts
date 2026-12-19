@@ -2,7 +2,7 @@
 
 import type { Change } from './cloud';
 import { addDays } from './date';
-import { dueForIssued, lessonNo, occursOn } from './schedule';
+import { dueForIssued, isRegular, lessonNo, occursOn } from './schedule';
 import type { FamilyData, Task, Template } from './types';
 
 /** 自動で作る範囲（今日の前後） */
@@ -28,7 +28,8 @@ export function autoTaskChanges(data: FamilyData, today: string): Change[] {
   for (const tp of data.templates) {
     if (!tp.lessonBlockId) continue;
     const block = data.blocks.find((b) => b.id === tp.lessonBlockId);
-    if (!block) continue;
+    // 通常授業だけ、毎回の宿題を作る
+    if (!block || !isRegular(block)) continue;
 
     for (let d = addDays(today, -BACK); d <= addDays(today, AHEAD); d = addDays(d, 1)) {
       const id = autoTaskId(tp, d);

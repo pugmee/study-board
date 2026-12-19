@@ -108,7 +108,8 @@ export function subscribeFamily(fid: string, onChange: (s: FamilyState) => void)
     data.kids = [...data.kids].sort((a, b) => a.order - b.order);
     data.templates = [...data.templates].sort((a, b) => a.order - b.order);
     // 消した宿題は、印だけ残して一覧からは外す
-    data.hiddenTaskIds = data.tasks.filter((t) => t.deleted).map((t) => t.id);
+    data.hiddenTasks = data.tasks.filter((t) => t.deleted);
+    data.hiddenTaskIds = data.hiddenTasks.map((t) => t.id);
     data.tasks = data.tasks.filter((t) => !t.deleted);
     onChange({ status: 'ready', data, offline: rootFromCache || COLS.some((c) => cached[c]) });
   };

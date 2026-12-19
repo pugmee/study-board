@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { NumberInput } from '../components/NumberInput';
 import { ResultBadge, Review } from '../components/Review';
@@ -57,6 +57,102 @@ export function Board() {
     setSel({ kind: 'task', taskId, chunk: Math.min(unplaced, 30) });
   };
 
+  /** 付箋を動かす（はみ出す分は付箋置き場にもどる） */
+  const movePiece = (piece: Piece, date: string, at: number) => {
+    const r = room(placeIntervals(data, kid.id, date, at, piece.id), at);
+    if (r === 0) return setMessage('そこにはもう付箋が貼ってあります。ほかのところをタップしてね。');
+    const minutes = Math.min(piece.minutes, r);
+    apply([put('pieces', { ...piece, date, start: at, minutes })]);
+    setMessage(minutes < piece.minutes ? `${fmtMinutes(minutes)}だけ動かしました。残りは付箋置き場にもどりました。` : '貼り替えました。');
+    setSel(null);
+  };
+
+  // ---- 長押しで付箋を浮かせて、指を離したところに貼り替える
+  const [drag, setDrag] = useState<{ pieceId: string; x: number; y: number } | null>(null);
+  const press = useRef<{ timer: number; x: number; y: number } | null>(null);
+  const dragging = useRef(false);
+  const skipClick = useRef(false);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const latest = useRef({ movePiece, pieces: data.pieces, dayStart });
+  useEffect(() => {
+    latest.current = { movePiece, pieces: data.pieces, dayStart };
+  });
+  // ドラッグ中は画面がスクロールしないようにする
+  useEffect(() => {
+    const stop = (e: TouchEvent) => {
+      if (dragging.current) e.preventDefault();
+    };
+    document.addEventListener('touchmove', stop, { passive: false });
+    return () => document.removeEventListener('touchmove', stop);
+  }, []);
+  const dragId = drag?.pieceId;
+  useEffect(() => {
+    if (!dragId) return;
+    const move = (e: PointerEvent) => {
+      setDrag({ pieceId: dragId, x: e.clientX, y: e.clientY });
+      // 時間割のはしに来たら、スクロールする
+      const g = gridRef.current;
+      if (g) {
+        const r = g.getBoundingClientRect();
+        if (e.clientY > r.bottom - 40) g.scrollTop += 14;
+        else if (e.clientY < r.top + 70) g.scrollTop -= 14;
+        if (e.clientX > r.right - 30) g.scrollLeft += 14;
+        else if (e.clientX < r.left + 60) g.scrollLeft -= 14;
+      }
+    };
+    const up = (e: PointerEvent) => {
+      dragging.current = false;
+      setDrag(null);
+      const { movePiece: mv, pieces, dayStart: ds } = latest.current;
+      const piece = pieces.find((p) => p.id === dragId);
+      const day = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('.day');
+      if (!piece || !day?.dataset.date) return setMessage('貼りたいところをタップしてね。');
+      const at = ds + Math.floor((e.clientY - day.getBoundingClientRect().top) / ROW) * STEP;
+      mv(piece, day.dataset.date, at);
+    };
+    const cancel = () => {
+      dragging.current = false;
+      setDrag(null);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+    return () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+    };
+  }, [dragId]);
+
+  const pressStart = (p: Piece, e: React.PointerEvent) => {
+    if (e.button > 0 || p.status !== 'planned') return;
+    const { clientX: x, clientY: y } = e;
+    press.current = {
+      x,
+      y,
+      timer: window.setTimeout(() => {
+        press.current = null;
+        dragging.current = true;
+        skipClick.current = true;
+        navigator.vibrate?.(30);
+        setSel({ kind: 'piece', pieceId: p.id, moving: true });
+        setMessage('指を動かして、貼りたいところで離してね。');
+        setDrag({ pieceId: p.id, x, y });
+      }, 450),
+    };
+  };
+  const pressMove = (e: React.PointerEvent) => {
+    const pr = press.current;
+    if (pr && Math.hypot(e.clientX - pr.x, e.clientY - pr.y) > 10) {
+      clearTimeout(pr.timer);
+      press.current = null;
+    }
+  };
+  const pressEnd = () => {
+    if (press.current) clearTimeout(press.current.timer);
+    press.current = null;
+  };
+
   const tapDay = (date: string, y: number) => {
     const at = dayStart + Math.floor(y / ROW) * STEP;
     if (sel?.kind === 'task' && selTask) {
@@ -76,15 +172,7 @@ export function Board() {
       setSel(left > 0 ? { ...sel, chunk: Math.min(sel.chunk, left) } : null);
       return;
     }
-    if (sel?.kind === 'piece' && sel.moving && selPiece) {
-      const r = room(placeIntervals(data, kid.id, date, at, selPiece.id), at);
-      if (r === 0) return setMessage('そこにはもう付箋が貼ってあります。');
-      const minutes = Math.min(selPiece.minutes, r);
-      apply([put('pieces', { ...selPiece, date, start: at, minutes })]);
-      setMessage(minutes < selPiece.minutes ? `${fmtMinutes(minutes)}だけ動かしました。残りは付箋置き場にもどりました。` : '動かしました。');
-      setSel(null);
-      return;
-    }
+    if (sel?.kind === 'piece' && sel.moving && selPiece) return movePiece(selPiece, date, at);
     setSel(null);
     setMessage('');
   };
@@ -201,7 +289,7 @@ export function Board() {
       )}
 
       {/* 2週間の時間割 */}
-      <div className="grid-scroll">
+      <div className="grid-scroll" ref={gridRef}>
         <div className="grid" style={{ gridTemplateColumns: `44px repeat(${days.length}, minmax(76px, 1fr))` }}>
           <div className="corner" />
           {days.map((d) => {
@@ -243,6 +331,7 @@ export function Board() {
           {days.map((d) => (
             <div
               key={d}
+              data-date={d}
               className={`day ${d === today ? 'today' : ''} ${focus && (d < focus.issued || d > focus.due) ? 'out' : ''} ${sel?.kind === 'task' || (sel?.kind === 'piece' && sel.moving) ? 'placing' : ''}`}
               style={{ height, backgroundSize: `100% ${ROW * 4}px` }}
               onClick={(e) => tapDay(d, e.clientY - e.currentTarget.getBoundingClientRect().top)}>
@@ -270,14 +359,23 @@ export function Board() {
                   return (
                     <button
                       key={p.id}
-                      className={`piece ${p.status} ${isOverdue(p, now) ? 'overdue' : ''} ${late ? 'late' : ''} ${sel?.kind === 'piece' && sel.pieceId === p.id ? 'selected' : ''}`}
+                      className={`piece ${p.status} ${isOverdue(p, now) ? 'overdue' : ''} ${late ? 'late' : ''} ${sel?.kind === 'piece' && sel.pieceId === p.id ? 'selected' : ''} ${drag?.pieceId === p.id ? 'lifted' : ''}`}
                       style={{
                         top: ((p.start - dayStart) / STEP) * ROW,
                         height: (p.minutes / STEP) * ROW - 2,
                         background: subjectColor(t?.subject ?? ''),
                       }}
+                      onPointerDown={(e) => pressStart(p, e)}
+                      onPointerMove={pressMove}
+                      onPointerUp={pressEnd}
+                      onPointerCancel={pressEnd}
+                      onContextMenu={(e) => e.preventDefault()}
                       onClick={(e) => {
                         e.stopPropagation();
+                        if (skipClick.current) {
+                          skipClick.current = false;
+                          return;
+                        }
                         setMessage('');
                         setSel({ kind: 'piece', pieceId: p.id, moving: false });
                       }}>
@@ -293,6 +391,19 @@ export function Board() {
           ))}
         </div>
       </div>
+      {drag &&
+        (() => {
+          const p = data.pieces.find((x) => x.id === drag.pieceId);
+          const t = p && data.tasks.find((x) => x.id === p.taskId);
+          if (!p) return null;
+          return (
+            <div
+              className="ghost"
+              style={{ left: drag.x, top: drag.y, height: Math.max(28, (p.minutes / STEP) * ROW), background: subjectColor(t?.subject ?? '') }}>
+              {t ? `${t.subject} ${t.title}` : ''}（{fmtMinutes(p.minutes)}）
+            </div>
+          );
+        })()}
     </div>
   );
 }
@@ -352,6 +463,7 @@ function PieceActions({
               <button className="btn sub" onClick={onMove}>
                 動かす
               </button>
+              <span className="muted small">（付箋を長押しして、そのまま動かすこともできます）</span>
               <button className="btn sub" onClick={onRemove}>
                 はがす
               </button>

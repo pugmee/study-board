@@ -1242,3 +1242,26 @@ main.wide .grid-scroll {
 .tray {
   padding-left: 6px;
 }
+
+/* 長押しで浮かせた付箋 */
+.piece {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.piece.lifted {
+  opacity: 0.3;
+}
+.ghost {
+  position: fixed;
+  z-index: 100;
+  width: 110px;
+  transform: translate(-50%, -30%) rotate(-3deg);
+  border-radius: 4px;
+  padding: 3px 6px;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+  overflow: hidden;
+}

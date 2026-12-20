@@ -183,7 +183,11 @@ function TaskForm({ task, isNew, onClose }: { task: Task; isNew: boolean; onClos
     const title = t.title.trim();
     // 自動で作った宿題は、手で直したところを覚えておき、自動では直さない
     const marks = t.auto
-      ? { titleEdited: t.titleEdited || title !== task.title, dueEdited: t.due !== autoDue }
+      ? {
+          titleEdited: t.titleEdited || title !== task.title,
+          dueEdited: t.dueEdited || t.due !== task.due,
+          issuedEdited: t.issuedEdited || t.issued !== task.issued,
+        }
       : {};
     apply([put('tasks', { ...t, title, ...marks })]);
     onClose();

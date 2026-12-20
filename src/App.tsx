@@ -38,12 +38,12 @@ function nextSaturday(): string {
 
 function Welcome({ onStart }: { onStart: (fid: string) => void }) {
   const [names, setNames] = useState(['', '']);
-  const [testDate, setTestDate] = useState(nextSaturday);
   const [link, setLink] = useState('');
   const [error, setError] = useState('');
 
   const start = () => {
-    const settings: Settings = { testDate, dayStart: 6 * 60, dayEnd: 22 * 60 };
+    // 育成テストを「予定」に登録していない時期の目安（次の土曜日から2週間ごと）
+    const settings: Settings = { testDate: nextSaturday(), dayStart: 6 * 60, dayEnd: 22 * 60 };
     const kids = names
       .map((n) => n.trim())
       .filter(Boolean)
@@ -72,11 +72,7 @@ function Welcome({ onStart }: { onStart: (fid: string) => void }) {
             <input value={n} onChange={(e) => setNames(names.map((x, j) => (j === i ? e.target.value : x)))} />
           </label>
         ))}
-        <label>
-          次のテストの日（土曜日）
-          <input type="date" value={testDate} onChange={(e) => setTestDate(e.target.value)} />
-        </label>
-        <button className="btn" disabled={!names.some((n) => n.trim()) || !testDate} onClick={start}>
+        <button className="btn" disabled={!names.some((n) => n.trim())} onClick={start}>
           はじめる
         </button>
       </section>

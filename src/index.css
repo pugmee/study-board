@@ -1265,3 +1265,16 @@ main.wide .grid-scroll {
   pointer-events: none;
   overflow: hidden;
 }
+
+/* かかる時間：選ぶ＋自由入力 */
+.minutes-select {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.minutes-free {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

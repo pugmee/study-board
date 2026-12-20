@@ -1,4 +1,4 @@
-// 塾の授業のあとに毎回出る宿題を、授業の日に自動で作る
+// 塾の通常授業で毎回出る宿題を、授業の2週間前に自動で作る（前もって計画できるように）
 
 import type { Change } from './cloud';
 import { addDays } from './date';
@@ -8,6 +8,8 @@ import type { FamilyData, Task, Template } from './types';
 /** 自動で作る範囲（今日の前後） */
 const BACK = 14;
 const AHEAD = 14;
+/** 授業の何日前に付箋を出すか */
+export const LEAD_DAYS = 14;
 
 /** 同じ授業の日には同じ id にする（2台で同時に作っても1つになる） */
 export const autoTaskId = (tp: Template, date: string) => `a${tp.id.slice(0, 11)}${date.replace(/-/g, '')}`;
@@ -48,7 +50,9 @@ export function autoTaskChanges(data: FamilyData, today: string): Change[] {
       // 第1回より前の日は作らない
       if (block.lesson && lessonNo(block, d) === null) continue;
       const title = autoTitle(tp, lessonNo(block, d));
+      // 締め切りは授業の日をもとに決める（次の育成テストの前日）。出る日は授業の2週間前
       const due = dueForIssued(data, tp.kidId, d);
+      const issued = addDays(d, -LEAD_DAYS);
       if (!existing) {
         const task: Task = {
           id,
@@ -56,7 +60,7 @@ export function autoTaskChanges(data: FamilyData, today: string): Change[] {
           subject: tp.subject,
           title,
           minutes: tp.minutes,
-          issued: d,
+          issued,
           due,
           done: false,
           templateId: tp.id,
@@ -69,8 +73,9 @@ export function autoTaskChanges(data: FamilyData, today: string): Change[] {
           ...existing,
           title: existing.titleEdited ? existing.title : title,
           due: existing.dueEdited ? existing.due : due,
+          issued: existing.issuedEdited ? existing.issued : issued,
         };
-        if (fixed.title !== existing.title || fixed.due !== existing.due) changes.push({ op: 'put', col: 'tasks', item: fixed });
+        if (fixed.title !== existing.title || fixed.due !== existing.due || fixed.issued !== existing.issued) changes.push({ op: 'put', col: 'tasks', item: fixed });
       }
     }
   }

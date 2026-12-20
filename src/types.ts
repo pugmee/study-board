@@ -80,6 +80,7 @@ export type Task = {
   /** 名前・締め切りを手で直した（自動で直さない） */
   titleEdited?: boolean;
   dueEdited?: boolean;
+  issuedEdited?: boolean;
   /** 消した（自動で作った宿題を、もう一度作らないために残す） */
   deleted?: boolean;
   createdAt: number;

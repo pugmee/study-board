@@ -373,15 +373,15 @@ function BlockForm({
                 {SUBJECTS.filter((s) => s.name !== 'その他').map((s) => (
                   <button
                     key={s.name}
-                    className={`chip ${b.lesson!.name === s.name ? 'on' : ''}`}
-                    style={{ background: b.lesson!.name === s.name ? s.color : undefined }}
-                    onClick={() => setB({ ...b, lesson: { ...b.lesson!, name: s.name } })}>
+                    className={`chip ${b.lesson!.name.includes(s.name) ? 'on' : ''}`}
+                    style={{ background: b.lesson!.name.includes(s.name) ? s.color : undefined }}
+                    onClick={() => setB({ ...b, lesson: { ...b.lesson!, name: toggleSubject(b.lesson!.name, s.name) } })}>
                     {s.name}
                   </button>
                 ))}
               </div>
               <label>
-                授業の名前
+                授業の名前（教科はいくつでも選べます）
                 <input value={b.lesson.name} onChange={(e) => setB({ ...b, lesson: { ...b.lesson!, name: e.target.value } })} />
               </label>
               {b.lesson.kind === 'special' && (
@@ -538,4 +538,12 @@ function BlockForm({
       </div>
     </section>
   );
+}
+
+/** 授業の教科を足したり外したりする（「国語・算数」のように並べる） */
+function toggleSubject(name: string, subject: string): string {
+  const all = SUBJECTS.map((s) => s.name).filter((n) => n !== 'その他');
+  const on = all.filter((n) => name.includes(n));
+  const next = on.includes(subject) ? on.filter((n) => n !== subject) : all.filter((n) => on.includes(n) || n === subject);
+  return next.join('・');
 }

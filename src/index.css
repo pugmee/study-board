@@ -1278,3 +1278,13 @@ main.wide .grid-scroll {
   align-items: center;
   gap: 4px;
 }
+.minutes-select {
+  flex-wrap: nowrap;
+}
+.minutes-select select {
+  width: auto;
+  min-width: 0;
+}
+.minutes-free .no-input {
+  width: 4.5em;
+}

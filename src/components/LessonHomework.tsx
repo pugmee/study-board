@@ -43,7 +43,11 @@ export function LessonHomework({ onClose }: { onClose: () => void }) {
 function LessonCard({ block, today }: { block: Block; today: string }) {
   const { data, kid, apply } = useApp();
   const items = data.templates.filter((t) => t.lessonBlockId === block.id);
-  const subject = SUBJECTS.find((s) => block.lesson!.name.includes(s.name))?.name ?? 'その他';
+  // この授業の教科（いくつかあるときは、宿題ごとに選ぶ）
+  const subjects = SUBJECTS.filter((s) => s.name !== 'その他' && block.lesson!.name.includes(s.name)).map((s) => s.name);
+  if (subjects.length === 0) subjects.push('その他');
+  const [subject, setSubject] = useState(subjects[0]);
+  const subjectNow = subjects.includes(subject) ? subject : subjects[0];
   const [title, setTitle] = useState('');
   const [minutes, setMinutes] = useState(30);
   const [editing, setEditing] = useState<Template | null>(null);
@@ -62,7 +66,7 @@ function LessonCard({ block, today }: { block: Block; today: string }) {
     const tp: Template = {
       id: newId(),
       kidId: kid.id,
-      subject,
+      subject: subjectNow,
       title: title.trim(),
       minutes,
       weekday: block.weekdays[0] ?? 1,
@@ -78,7 +82,9 @@ function LessonCard({ block, today }: { block: Block; today: string }) {
   return (
     <section className="card">
       <h2>
-        <span className="dot" style={{ background: subjectColor(subject) }} />
+        {subjects.map((s) => (
+          <span key={s} className="dot" style={{ background: subjectColor(s) }} />
+        ))}
         {block.title} {block.lesson!.name}
         <span className="muted">
           {' '}
@@ -93,6 +99,7 @@ function LessonCard({ block, today }: { block: Block; today: string }) {
       {items.map((tp) =>
         editing?.id === tp.id ? (
           <div key={tp.id} className="subform">
+            <SubjectChips subjects={subjects} value={editing.subject} onChange={(s) => setEditing({ ...editing, subject: s })} />
             <input value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
             <div className="row">
               <span>かかる時間</span>
@@ -115,7 +122,8 @@ function LessonCard({ block, today }: { block: Block; today: string }) {
         ) : (
           <div key={tp.id} className="tpl-row">
             <span className="task-main">
-              <b>{tp.title}</b>
+              <span className="dot" style={{ background: subjectColor(tp.subject) }} />
+              <b>{subjects.length > 1 && `${tp.subject} `}{tp.title}</b>
               <span className="muted">
                 {' '}
                 {fmtMinutes(tp.minutes)}
@@ -136,6 +144,7 @@ function LessonCard({ block, today }: { block: Block; today: string }) {
 
       <div className="subform">
         <div className="label">毎回出る宿題を追加</div>
+        <SubjectChips subjects={subjects} value={subjectNow} onChange={setSubject} />
         <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="例：漢字　／　計算 第◯回のページ" />
         <div className="row">
           <span>かかる時間</span>
@@ -147,5 +156,19 @@ function LessonCard({ block, today }: { block: Block; today: string }) {
         {title.trim() && next && <p className="muted small">次の授業（{fmtDate(next)}）の付箋：「{autoTitle({ title: title.trim() } as Template, nextNo)}」</p>}
       </div>
     </section>
+  );
+}
+
+/** 授業に教科が2つ以上あるときだけ、どの教科の宿題かを選ぶ */
+function SubjectChips({ subjects, value, onChange }: { subjects: string[]; value: string; onChange: (s: string) => void }) {
+  if (subjects.length < 2) return null;
+  return (
+    <div className="row">
+      {subjects.map((s) => (
+        <button key={s} className={`chip ${value === s ? 'on' : ''}`} style={{ background: value === s ? subjectColor(s) : undefined }} onClick={() => onChange(s)}>
+          {s}
+        </button>
+      ))}
+    </div>
   );
 }

@@ -1336,3 +1336,20 @@ label.check.inline {
   flex: 1;
   min-width: 0;
 }
+
+/* 時間割の大きさ */
+.zoom {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.zoom .btn {
+  min-width: 36px;
+}
+.zoom .zoom-reset {
+  min-width: 56px;
+  font-variant-numeric: tabular-nums;
+}
+.grid-scroll {
+  touch-action: pan-x pan-y;
+}

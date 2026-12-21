@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { NumberInput } from '../components/NumberInput';
 import { ResultBadge, Review } from '../components/Review';
@@ -10,7 +10,14 @@ import { del, put, useApp } from '../store';
 import type { Block, Piece, Task } from '../types';
 
 /** 15分あたりの高さ（px） */
+/** 15分の高さ（大きさ1のとき） */
 const ROW = 14;
+/** 1日の列の幅（大きさ1のとき） */
+const COL = 76;
+const ZOOM_MIN = 0.5;
+const ZOOM_MAX = 3;
+const ZOOM_KEY = 'study-board:zoom';
+const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(z * 100) / 100));
 const STEP = 15;
 const CHUNKS = [15, 30, 45, 60, 90];
 
@@ -31,8 +38,12 @@ export function Board() {
   const [message, setMessage] = useState('');
 
   const { dayStart, dayEnd } = data.settings;
+  // 時間割の大きさ（ピンチやボタンで変える。この端末に覚えておく）
+  const [zoom, setZoom] = useState(() => clampZoom(Number(localStorage.getItem(ZOOM_KEY)) || 1));
+  useEffect(() => localStorage.setItem(ZOOM_KEY, String(zoom)), [zoom]);
+  const row = ROW * zoom;
   const days = periodOf(data, kid.id, test);
-  const height = ((dayEnd - dayStart) / STEP) * ROW;
+  const height = ((dayEnd - dayStart) / STEP) * row;
   const advice = advise(data, kid.id, now);
 
   const tasks = data.tasks
@@ -86,9 +97,9 @@ export function Board() {
   const dragging = useRef(false);
   const skipClick = useRef(false);
   const gridRef = useRef<HTMLDivElement>(null);
-  const latest = useRef({ movePiece, pieces: data.pieces, dayStart });
+  const latest = useRef({ movePiece, pieces: data.pieces, dayStart, row });
   useEffect(() => {
-    latest.current = { movePiece, pieces: data.pieces, dayStart };
+    latest.current = { movePiece, pieces: data.pieces, dayStart, row };
   });
   // ドラッグ中は画面がスクロールしないようにする
   useEffect(() => {
@@ -116,11 +127,11 @@ export function Board() {
     const up = (e: PointerEvent) => {
       dragging.current = false;
       setDrag(null);
-      const { movePiece: mv, pieces, dayStart: ds } = latest.current;
+      const { movePiece: mv, pieces, dayStart: ds, row: rw } = latest.current;
       const piece = pieces.find((p) => p.id === dragId);
       const day = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('.day');
       if (!piece || !day?.dataset.date) return setMessage('貼りたいところをタップしてね。');
-      const at = ds + Math.floor((e.clientY - day.getBoundingClientRect().top) / ROW) * STEP;
+      const at = ds + Math.floor((e.clientY - day.getBoundingClientRect().top) / rw) * STEP;
       mv(piece, day.dataset.date, at);
     };
     const cancel = () => {
@@ -137,8 +148,74 @@ export function Board() {
     };
   }, [dragId]);
 
+  // ---- 2本指でつまむ・広げる（ピンチ）で、時間割を小さく・大きくする
+  const pinch = useRef<{ dist: number; zoom: number; cx: number; cy: number; x: number; y: number } | null>(null);
+  const anchor = useRef<{ x: number; y: number; cx: number; cy: number; ratio: number } | null>(null);
+  const zoomNow = useRef(zoom);
+  useEffect(() => {
+    zoomNow.current = zoom;
+  });
+  useEffect(() => {
+    const g = gridRef.current;
+    if (!g) return;
+    const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const start = (e: TouchEvent) => {
+      if (e.touches.length !== 2) return;
+      // 長押しの途中なら、やめる
+      if (press.current) clearTimeout(press.current.timer);
+      press.current = null;
+      const r = g.getBoundingClientRect();
+      const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left;
+      const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top;
+      pinch.current = { dist: dist(e.touches), zoom: zoomNow.current, cx, cy, x: g.scrollLeft + cx, y: g.scrollTop + cy };
+    };
+    const move = (e: TouchEvent) => {
+      const p = pinch.current;
+      if (!p || e.touches.length !== 2) return;
+      e.preventDefault();
+      const z = clampZoom((p.zoom * dist(e.touches)) / p.dist);
+      // 指の真ん中にあったところが、同じ場所に見えるようにスクロールを合わせる（描きかえたあと）
+      anchor.current = { x: p.x, y: p.y, cx: p.cx, cy: p.cy, ratio: z / p.zoom };
+      setZoom(z);
+    };
+    const end = (e: TouchEvent) => {
+      if (e.touches.length < 2) pinch.current = null;
+    };
+    // Safari の画面全体の拡大を止める
+    const gesture = (e: Event) => e.preventDefault();
+    g.addEventListener('touchstart', start, { passive: true });
+    g.addEventListener('touchmove', move, { passive: false });
+    g.addEventListener('touchend', end);
+    g.addEventListener('touchcancel', end);
+    g.addEventListener('gesturestart', gesture);
+    g.addEventListener('gesturechange', gesture);
+    return () => {
+      g.removeEventListener('touchstart', start);
+      g.removeEventListener('touchmove', move);
+      g.removeEventListener('touchend', end);
+      g.removeEventListener('touchcancel', end);
+      g.removeEventListener('gesturestart', gesture);
+      g.removeEventListener('gesturechange', gesture);
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const a = anchor.current;
+    const g = gridRef.current;
+    if (!a || !g) return;
+    anchor.current = null;
+    g.scrollLeft = a.x * a.ratio - a.cx;
+    g.scrollTop = a.y * a.ratio - a.cy;
+  }, [zoom]);
+  // ボタンで変えるときは、見えている真ん中を中心にする
+  const zoomBy = (f: number) => {
+    const g = gridRef.current;
+    const z = clampZoom(f === 0 ? 1 : zoom * f);
+    if (g) anchor.current = { x: g.scrollLeft + g.clientWidth / 2, y: g.scrollTop + g.clientHeight / 2, cx: g.clientWidth / 2, cy: g.clientHeight / 2, ratio: z / zoom };
+    setZoom(z);
+  };
+
   const pressStart = (p: Piece, e: React.PointerEvent) => {
-    if (e.button > 0 || p.status !== 'planned') return;
+    if (e.button > 0 || !e.isPrimary || p.status !== 'planned') return;
     const { clientX: x, clientY: y } = e;
     press.current = {
       x,
@@ -188,7 +265,7 @@ export function Board() {
   };
 
   const tapDay = (date: string, y: number) => {
-    const at = dayStart + Math.floor(y / ROW) * STEP;
+    const at = dayStart + Math.floor(y / row) * STEP;
     if (sel?.kind === 'copy' && selBlock) return pasteBlock(selBlock, sel.date, date, at, sel.sameTime);
     if (sel?.kind === 'task' && selTask) {
       const r = room(placeIntervals(data, kid.id, date, at), at);
@@ -221,6 +298,17 @@ export function Board() {
         <div className="period-title">
           {fmtDate(days[0])}〜{fmtDate(test)}
           <span className="muted">（{testTitle(test)} {fmtDate(test)}）</span>
+        </div>
+        <div className="zoom" title="2本指でつまんでも変えられます">
+          <button className="btn sub small" disabled={zoom <= ZOOM_MIN} onClick={() => zoomBy(1 / 1.25)} aria-label="小さく">
+            −
+          </button>
+          <button className="btn sub small zoom-reset" disabled={zoom === 1} onClick={() => zoomBy(0)}>
+            {Math.round(zoom * 100)}%
+          </button>
+          <button className="btn sub small" disabled={zoom >= ZOOM_MAX} onClick={() => zoomBy(1.25)} aria-label="大きく">
+            ＋
+          </button>
         </div>
         <button className="btn sub small" onClick={() => setTest(followingTest(data, kid.id, test))}>
           次 ▶
@@ -351,7 +439,7 @@ export function Board() {
 
       {/* 2週間の時間割 */}
       <div className="grid-scroll" ref={gridRef}>
-        <div className="grid" style={{ gridTemplateColumns: `44px repeat(${days.length}, minmax(76px, 1fr))` }}>
+        <div className="grid" style={{ gridTemplateColumns: `44px repeat(${days.length}, minmax(${Math.round(COL * zoom)}px, 1fr))` }}>
           <div className="corner" />
           {days.map((d) => {
             const free = sumFree(freeIntervals(data, kid.id, d, true), d === today ? nowMinutes(now) : 0);
@@ -383,7 +471,7 @@ export function Board() {
             {Array.from({ length: (dayEnd - dayStart) / 60 + 1 }, (_, i) => dayStart + i * 60)
               .filter((m) => m <= dayEnd)
               .map((m) => (
-                <div key={m} className={`hour ${m === dayEnd ? 'last' : ''}`} style={{ top: ((m - dayStart) / STEP) * ROW }}>
+                <div key={m} className={`hour ${m === dayEnd ? 'last' : ''}`} style={{ top: ((m - dayStart) / STEP) * row }}>
                   {fmtTime(m)}
                 </div>
               ))}
@@ -394,7 +482,7 @@ export function Board() {
               key={d}
               data-date={d}
               className={`day ${d === today ? 'today' : ''} ${focus && (d < focus.issued || d > focus.due) ? 'out' : ''} ${sel?.kind === 'task' || sel?.kind === 'copy' || (sel?.kind === 'piece' && sel.moving) ? 'placing' : ''}`}
-              style={{ height, backgroundSize: `100% ${ROW * 4}px` }}
+              style={{ height, backgroundSize: `100% ${row * 4}px` }}
               onClick={(e) => tapDay(d, e.clientY - e.currentTarget.getBoundingClientRect().top)}>
               {blocksOn(data.blocks, kid.id, d).map((b) => (
                 <div
@@ -407,7 +495,7 @@ export function Board() {
                     setMessage('');
                     setSel({ kind: 'block', blockId: b.id, date: d });
                   }}
-                  style={blockStyle(blockTime(b, d), dayStart, dayEnd)}>
+                  style={blockStyle(blockTime(b, d), dayStart, dayEnd, row)}>
                   {b.overrides?.[d] && '⏱ '}
                   {blockLabel(b, d)}
                 </div>
@@ -422,8 +510,8 @@ export function Board() {
                       key={p.id}
                       className={`piece ${p.status} ${isOverdue(p, now) ? 'overdue' : ''} ${late ? 'late' : ''} ${sel?.kind === 'piece' && sel.pieceId === p.id ? 'selected' : ''} ${drag?.pieceId === p.id ? 'lifted' : ''}`}
                       style={{
-                        top: ((p.start - dayStart) / STEP) * ROW,
-                        height: (p.minutes / STEP) * ROW - 2,
+                        top: ((p.start - dayStart) / STEP) * row,
+                        height: (p.minutes / STEP) * row - 2,
                         background: subjectColor(t?.subject ?? ''),
                       }}
                       onPointerDown={(e) => pressStart(p, e)}
@@ -446,7 +534,7 @@ export function Board() {
                   );
                 })}
               {d === today && nowMinutes(now) >= dayStart && nowMinutes(now) < dayEnd && (
-                <div className="nowline" style={{ top: ((nowMinutes(now) - dayStart) / STEP) * ROW }} />
+                <div className="nowline" style={{ top: ((nowMinutes(now) - dayStart) / STEP) * row }} />
               )}
             </div>
           ))}
@@ -460,7 +548,7 @@ export function Board() {
           return (
             <div
               className="ghost"
-              style={{ left: drag.x, top: drag.y, height: Math.max(28, (p.minutes / STEP) * ROW), background: subjectColor(t?.subject ?? '') }}>
+              style={{ left: drag.x, top: drag.y, height: Math.max(28, (p.minutes / STEP) * row), background: subjectColor(t?.subject ?? '') }}>
               {t ? `${t.subject} ${t.title}` : ''}（{fmtMinutes(p.minutes)}）
             </div>
           );
@@ -545,11 +633,11 @@ function PieceActions({
 }
 
 /** 時間割の上の予定の位置 */
-function blockStyle(t: { start: number; end: number }, dayStart: number, dayEnd: number) {
+function blockStyle(t: { start: number; end: number }, dayStart: number, dayEnd: number, row: number) {
   const top = Math.max(t.start, dayStart);
   return {
-    top: ((top - dayStart) / STEP) * ROW,
-    height: Math.max(0, ((Math.min(t.end, dayEnd) - top) / STEP) * ROW),
+    top: ((top - dayStart) / STEP) * row,
+    height: Math.max(0, ((Math.min(t.end, dayEnd) - top) / STEP) * row),
   };
 }
 

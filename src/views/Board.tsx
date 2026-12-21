@@ -59,6 +59,17 @@ export function Board() {
     setSel({ kind: 'task', taskId, chunk: Math.min(unplaced, 30) });
   };
 
+  /** 宿題ごと消す（貼ってある付箋とふりかえりも消える）。確かめてから消す */
+  const deleteTask = (task: Task) => {
+    const pieces = data.pieces.filter((p) => p.taskId === task.id);
+    const placed = pieces.length > 0 ? `\n貼ってある付箋（${pieces.length}枚）とふりかえりも消えます。` : '';
+    if (!confirm(`「${task.subject}：${task.title}」の宿題を消しますか？${placed}`)) return;
+    // 塾の授業から自動で作った宿題は、また作られないように「消した」印を残す
+    apply([task.auto ? put('tasks', { ...task, deleted: true }) : del('tasks', task.id), ...pieces.map((p) => del('pieces', p.id))]);
+    setSel(null);
+    setMessage(`「${task.title}」を消しました。`);
+  };
+
   /** 付箋を動かす（はみ出す分は付箋置き場にもどる） */
   const movePiece = (piece: Piece, date: string, at: number) => {
     const r = room(placeIntervals(data, kid.id, date, at, piece.id), at);
@@ -259,6 +270,11 @@ export function Board() {
                 </p>
               ))}
               <p className="hint">時間割をタップすると、そこから貼れます（予定の上にも貼れます）。</p>
+              <div className="row">
+                <button className="btn danger small" onClick={() => deleteTask(selTask.t)}>
+                  この宿題を消す
+                </button>
+              </div>
             </>
           )}
           {sel?.kind === 'piece' && selPiece && pieceTask && (
@@ -285,6 +301,7 @@ export function Board() {
                 setSel(null);
                 setMessage('はがして付箋置き場にもどしました。');
               }}
+              onDeleteTask={() => deleteTask(pieceTask)}
             />
           )}
           {sel?.kind === 'block' && selBlock && (
@@ -461,6 +478,7 @@ function PieceActions({
   onReview,
   onMove,
   onRemove,
+  onDeleteTask,
 }: {
   piece: Piece;
   task: Task;
@@ -471,6 +489,7 @@ function PieceActions({
   onReview: (p: Piece) => void;
   onMove: () => void;
   onRemove: () => void;
+  onDeleteTask: () => void;
 }) {
   const [reviewing, setReviewing] = useState(false);
   const planned = piece.status === 'planned';
@@ -513,6 +532,12 @@ function PieceActions({
               </button>
             </div>
           )}
+          <div className="row">
+            <button className="btn danger small" onClick={onDeleteTask}>
+              この宿題を消す
+            </button>
+            <span className="muted small">（「はがす」は付箋置き場にもどすだけ。「消す」は宿題ごとなくなります）</span>
+          </div>
         </>
       )}
     </>

@@ -1328,3 +1328,11 @@ label.check.inline {
   display: inline-flex;
   margin: 0;
 }
+
+.row.nowrap {
+  flex-wrap: nowrap;
+}
+.row.nowrap input {
+  flex: 1;
+  min-width: 0;
+}

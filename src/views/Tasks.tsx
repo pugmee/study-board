@@ -3,9 +3,10 @@ import { useState } from 'react';
 import { LessonHomework } from '../components/LessonHomework';
 import { MinutesSelect } from '../components/MinutesSelect';
 import { Templates } from '../components/Templates';
-import { fmtDate, fmtMinutes, latestWeekday, toKey, weekday } from '../date';
+import { addDays, fmtDate, fmtMinutes, latestWeekday, toKey, weekday } from '../date';
 import { blocksOn, dueForIssued, followingTest, issueDays, lessonOn, nextTest, prevTest, testName } from '../schedule';
 import { newId, progress, SUBJECTS, subjectColor } from '../logic';
+import { bump, findNumber, nextFromTemplate, nextSuggestions } from '../numbering';
 import { del, put, useApp } from '../store';
 import type { Task, Template } from '../types';
 
@@ -33,16 +34,18 @@ export function Tasks() {
     issueDays(data, kid.id, test)
       .filter((d) => weekday(d) === tp.weekday)
       .filter((d) => !data.tasks.some((t) => t.templateId === tp.id && t.issued === d))
-      .map((d) => fromTemplate(tp, d)),
+      .map((d, i) => fromTemplate(tp, d, i)),
   );
-  function fromTemplate(tp: Template, issued: string): Task {
+  function fromTemplate(tp: Template, issued: string, offset = 0): Task {
     // その日の授業の回がわかれば、名前につける（例：漢字（第3回））
     const no = lessonOn(data, kid.id, issued, tp.subject);
+    // 授業の回がなければ、同じひな形の前の宿題の番号の続き（例：計算 4日目 → 5日目）
+    const next = nextFromTemplate(data.tasks, tp.id, tp.title);
     return {
       id: newId(),
       kidId: kid.id,
       subject: tp.subject,
-      title: no !== null ? `${tp.title}（第${no}回）` : tp.title,
+      title: no !== null ? `${tp.title}（第${no}回）` : bump(next, offset),
       minutes: tp.minutes,
       issued,
       due: dueForIssued(data, kid.id, issued),
@@ -63,6 +66,8 @@ export function Tasks() {
     done: false,
     createdAt: Date.now(),
   });
+
+  const suggestions = nextSuggestions(data.tasks, kid.id);
 
   if (lessonScreen) return <LessonHomework onClose={() => setLessonScreen(false)} />;
 
@@ -112,6 +117,22 @@ export function Tasks() {
                   style={{ background: subjectColor(tp.subject) }}
                   onClick={() => setEditing(fromTemplate(tp, latestWeekday(today, tp.weekday)))}>
                   {tp.subject} {tp.title}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        {suggestions.length > 0 && (
+          <>
+            <div className="label">前の続きを登録（番号を1つ進めます）</div>
+            <div className="row">
+              {suggestions.map((sg) => (
+                <button
+                  key={sg.id}
+                  className="chip"
+                  style={{ background: subjectColor(sg.subject) }}
+                  onClick={() => setEditing({ ...blank(), subject: sg.subject, title: sg.title, minutes: sg.minutes })}>
+                  {sg.subject} {sg.title}
                 </button>
               ))}
             </div>
@@ -177,6 +198,23 @@ function TaskForm({ task, isNew, onClose }: { task: Task; isNew: boolean; onClos
   const { data, apply } = useApp();
   const [t, setT] = useState(task);
   const autoDue = dueForIssued(data, t.kidId, t.issued);
+  // 番号を進めながら、続けていくつ作るか（新しく登録するときだけ）
+  const [count, setCount] = useState(1);
+  const [gap, setGap] = useState(1);
+  const numbered = findNumber(t.title) !== null;
+  const series = (): Task[] =>
+    Array.from({ length: isNew && numbered ? count : 1 }, (_, i) => {
+      const issued = addDays(t.issued, i * gap);
+      return {
+        ...t,
+        id: i === 0 ? t.id : newId(),
+        title: bump(t.title.trim(), i),
+        issued,
+        // 締め切りをふつうのままにしていたら、それぞれの出る日に合わせる
+        due: t.due === autoDue ? dueForIssued(data, t.kidId, issued) : t.due,
+        createdAt: Date.now() + i,
+      };
+    });
   const pieces = data.pieces.filter((p) => p.taskId === t.id);
 
   const save = () => {
@@ -189,7 +227,8 @@ function TaskForm({ task, isNew, onClose }: { task: Task; isNew: boolean; onClos
           issuedEdited: t.issuedEdited || t.issued !== task.issued,
         }
       : {};
-    apply([put('tasks', { ...t, title, ...marks })]);
+    if (isNew) apply(series().map((x) => put('tasks', x)));
+    else apply([put('tasks', { ...t, title, ...marks })]);
     onClose();
   };
   const remove = () => {
@@ -217,8 +256,51 @@ function TaskForm({ task, isNew, onClose }: { task: Task; isNew: boolean; onClos
       </div>
       <label>
         やること
-        <input value={t.title} onChange={(e) => setT({ ...t, title: e.target.value })} placeholder="例：漢字ドリル p10〜13" />
+        <div className="row nowrap">
+          <input value={t.title} onChange={(e) => setT({ ...t, title: e.target.value })} placeholder="例：漢字 第1回、計算 3日目" />
+          {numbered && (
+            <>
+              <button className="btn sub" onClick={() => setT({ ...t, title: bump(t.title, -1) })}>
+                −1
+              </button>
+              <button className="btn sub" onClick={() => setT({ ...t, title: bump(t.title, 1) })}>
+                ＋1
+              </button>
+            </>
+          )}
+        </div>
       </label>
+      {isNew && numbered && (
+        <div className="subform">
+          <div className="row">
+            <span>続けてまとめて作る：</span>
+            <select value={count} onChange={(e) => setCount(Number(e.target.value))} style={{ width: 'auto' }}>
+              {Array.from({ length: 14 }, (_, i) => i + 1).map((n) => (
+                <option key={n} value={n}>
+                  {n === 1 ? 'これ1つだけ' : `${n}個`}
+                </option>
+              ))}
+            </select>
+            {count > 1 &&
+              [
+                [0, '同じ日に出る'],
+                [1, '1日ずつ'],
+                [7, '1週間ずつ'],
+              ].map(([g, label]) => (
+                <button key={g} className={`chip ${gap === g ? 'on' : ''}`} onClick={() => setGap(g as number)}>
+                  {label}
+                </button>
+              ))}
+          </div>
+          {count > 1 && (
+            <p className="muted small">
+              {series()
+                .map((x) => `${x.title}（${fmtDate(x.issued)}）`)
+                .join('、')}
+            </p>
+          )}
+        </div>
+      )}
       <label>
         かかる時間
         <MinutesSelect value={t.minutes} onChange={(minutes) => setT({ ...t, minutes })} />
@@ -260,7 +342,7 @@ function TaskForm({ task, isNew, onClose }: { task: Task; isNew: boolean; onClos
       )}
       <div className="row">
         <button className="btn" disabled={!t.title.trim() || t.due < t.issued} onClick={save}>
-          {isNew ? '登録' : '保存'}
+          {isNew ? (numbered && count > 1 ? `${count}個 登録` : '登録') : '保存'}
         </button>
         <button className="btn sub" onClick={onClose}>
           やめる

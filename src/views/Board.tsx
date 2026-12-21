@@ -18,6 +18,8 @@ type Selection =
   | { kind: 'task'; taskId: string; chunk: number }
   | { kind: 'piece'; pieceId: string; moving: boolean }
   | { kind: 'block'; blockId: string; date: string }
+  /** 予定をコピーして、ほかの日に貼る（sameTime=同じ時刻に入れる） */
+  | { kind: 'copy'; blockId: string; date: string; sameTime: boolean }
   | null;
 
 /** 計画：宿題の付箋を、空いている時間に貼る */
@@ -45,7 +47,7 @@ export function Board() {
   // 付箋を選んでいるときは、その宿題ができる日（出た日〜締め切り）を目立たせる
   const focus = selTask?.t ?? (sel?.kind === 'piece' && sel.moving ? pieceTask : undefined);
 
-  const selBlock = sel?.kind === 'block' ? data.blocks.find((b) => b.id === sel.blockId) : undefined;
+  const selBlock = sel?.kind === 'block' || sel?.kind === 'copy' ? data.blocks.find((b) => b.id === sel.blockId) : undefined;
   const testTitle = (date: string) => {
     const b = blocksOn(data.blocks, kid.id, date).find((x) => x.test);
     return b ? testName(b) : 'テスト';
@@ -153,8 +155,30 @@ export function Board() {
     press.current = null;
   };
 
+  /** コピーした予定を、その日だけの予定として貼る */
+  const pasteBlock = (src: Block, srcDate: string, date: string, at: number, sameTime: boolean) => {
+    const t = blockTime(src, srcDate);
+    const start = sameTime ? t.start : at;
+    const end = Math.min(start + (t.end - t.start), 24 * 60);
+    const copy: Block = {
+      id: newId(),
+      kidId: src.kidId,
+      title: src.title,
+      start,
+      end,
+      weekdays: [],
+      date,
+      // 塾の授業は「特別授業」として入れる（回は数えない・毎回の宿題は作らない）
+      lesson: src.lesson ? { kind: 'special', name: src.lesson.name, anchors: [] } : undefined,
+      test: src.test,
+    };
+    apply([put('blocks', copy)]);
+    setMessage(`${fmtDate(date)} ${fmtTime(start)}〜${fmtTime(end)} にコピーしました。続けてほかの日もタップできます。`);
+  };
+
   const tapDay = (date: string, y: number) => {
     const at = dayStart + Math.floor(y / ROW) * STEP;
+    if (sel?.kind === 'copy' && selBlock) return pasteBlock(selBlock, sel.date, date, at, sel.sameTime);
     if (sel?.kind === 'task' && selTask) {
       const r = room(placeIntervals(data, kid.id, date, at), at);
       if (r === 0) return setMessage('そこにはもう付箋が貼ってあります。ほかのところをタップしてね。');
@@ -277,12 +301,32 @@ export function Board() {
                 setSel(null);
                 setMessage('予定を消しました。');
               }}
+              onCopy={() => {
+                setSel({ kind: 'copy', blockId: selBlock.id, date: sel.date, sameTime: true });
+                setMessage('');
+              }}
             />
+          )}
+          {sel?.kind === 'copy' && selBlock && (
+            <>
+              <div>
+                <b>「{blockLabel(selBlock, sel.date)}」をコピー</b>
+                <span className="muted">：コピーしたい日をタップしてね（何日でも続けて貼れます）</span>
+              </div>
+              <div className="row">
+                <button className={`chip ${sel.sameTime ? 'on' : ''}`} onClick={() => setSel({ ...sel, sameTime: true })}>
+                  同じ時刻（{fmtTime(blockTime(selBlock, sel.date).start)}〜）に入れる
+                </button>
+                <button className={`chip ${!sel.sameTime ? 'on' : ''}`} onClick={() => setSel({ ...sel, sameTime: false })}>
+                  タップした時刻に入れる
+                </button>
+              </div>
+            </>
           )}
           {message && <p className="message">{message}</p>}
           {sel && (
             <button className="btn sub small" onClick={() => setSel(null)}>
-              やめる
+              {sel.kind === 'copy' ? 'コピーをおわる' : 'やめる'}
             </button>
           )}
         </section>
@@ -332,7 +376,7 @@ export function Board() {
             <div
               key={d}
               data-date={d}
-              className={`day ${d === today ? 'today' : ''} ${focus && (d < focus.issued || d > focus.due) ? 'out' : ''} ${sel?.kind === 'task' || (sel?.kind === 'piece' && sel.moving) ? 'placing' : ''}`}
+              className={`day ${d === today ? 'today' : ''} ${focus && (d < focus.issued || d > focus.due) ? 'out' : ''} ${sel?.kind === 'task' || sel?.kind === 'copy' || (sel?.kind === 'piece' && sel.moving) ? 'placing' : ''}`}
               style={{ height, backgroundSize: `100% ${ROW * 4}px` }}
               onClick={(e) => tapDay(d, e.clientY - e.currentTarget.getBoundingClientRect().top)}>
               {blocksOn(data.blocks, kid.id, d).map((b) => (
@@ -341,7 +385,7 @@ export function Board() {
                   className={`block ${b.test ? 'test' : ''} ${b.lesson ? 'lesson' : ''} ${sel?.kind === 'block' && sel.blockId === b.id && sel.date === d ? 'selected' : ''}`}
                   onClick={(e) => {
                     // 付箋を貼ろうとしているときは、日のタップとして扱う（予定の上には貼れないと案内する）
-                    if (sel?.kind === 'task' || (sel?.kind === 'piece' && sel.moving)) return;
+                    if (sel?.kind === 'task' || sel?.kind === 'copy' || (sel?.kind === 'piece' && sel.moving)) return;
                     e.stopPropagation();
                     setMessage('');
                     setSel({ kind: 'block', blockId: b.id, date: d });
@@ -490,11 +534,13 @@ function BlockActions({
   date,
   onSave,
   onDelete,
+  onCopy,
 }: {
   block: Block;
   date: string;
   onSave: (b: Block, message: string) => void;
   onDelete: () => void;
+  onCopy: () => void;
 }) {
   const time = blockTime(block, date);
   const [start, setStart] = useState(time.start);
@@ -539,6 +585,9 @@ function BlockActions({
         )}
       </div>
       <div className="row">
+        <button className="btn sub" onClick={onCopy}>
+          コピーする
+        </button>
         {once ? (
           <button className="btn danger small" onClick={() => confirm('この予定を消しますか？') && onDelete()}>
             この予定を消す

@@ -5,6 +5,8 @@ import { NumberInput } from '../components/NumberInput';
 import { newId, SUBJECTS } from '../logic';
 import { lessonNo, testName } from '../schedule';
 import { del, put, useApp } from '../store';
+import { termDraft, type TermDraft } from '../term';
+import { TermEditor } from './TermEditor';
 import { DEADLINE_TEST, type Block } from '../types';
 
 const PRESETS = ['学校', '塾', '習い事', '夕ごはん', 'お風呂', '寝る'];
@@ -19,6 +21,7 @@ export function Schedule() {
   const today = toKey(now);
   const [draft, setDraft] = useState<{ block: Block; mode: Mode } | null>(null);
   const [showPast, setShowPast] = useState(false);
+  const [term, setTerm] = useState<TermDraft | null>(null);
   const mine = data.blocks.filter((b) => b.kidId === kid.id);
   const weekly = mine.filter((b) => !b.date && (!b.to || b.to >= today));
   const ended = mine.filter((b) => !b.date && b.to && b.to < today);
@@ -33,6 +36,14 @@ export function Schedule() {
       : { id: newId(), kidId: kid.id, title: '', start: 16 * 60, end: 18 * 60, weekdays: [] };
 
   const open = (b: Block) => setDraft({ block: b, mode: b.test ? 'test' : b.date ? 'once' : 'weekly' });
+
+  if (term) return <TermEditor draft={term} onClose={() => setTerm(null)} />;
+
+  // 学期ごとにまとめた予定
+  const terms = [...new Map(mine.filter((b) => b.termId && !b.date).map((b) => [b.termId!, b])).values()]
+    .map((b) => ({ id: b.termId!, name: b.termName ?? '', from: b.from ?? '', to: b.to ?? '', count: mine.filter((x) => x.termId === b.termId).length }))
+    .sort((a, b) => a.from.localeCompare(b.from));
+  const lastTerm = terms[terms.length - 1];
 
   if (draft)
     return (
@@ -51,10 +62,14 @@ export function Schedule() {
       </span>
       {b.title}
       {b.lesson && ` ${b.lesson.kind === 'special' ? '特別 ' : ''}${b.lesson.name}`}
-      {(b.from || b.to) && (
-        <span className="period-tag">
-          {b.from ? fmtDate(b.from) : ''}〜{b.to ? fmtDate(b.to) : ''}
-        </span>
+      {b.termName ? (
+        <span className="period-tag">{b.termName}</span>
+      ) : (
+        (b.from || b.to) && (
+          <span className="period-tag">
+            {b.from ? fmtDate(b.from) : ''}〜{b.to ? fmtDate(b.to) : ''}
+          </span>
+        )
       )}
     </button>
   );
@@ -66,7 +81,7 @@ export function Schedule() {
         <p className="muted">学校・塾・習い事・テストなどを入れると、「計画」で空いている時間がわかります。</p>
         <div className="row">
           <button className="btn" onClick={() => setDraft({ block: blank('weekly'), mode: 'weekly' })}>
-            ＋ 予定を追加
+            ＋ 予定を1つ追加
           </button>
           <button
             className="btn"
@@ -82,6 +97,41 @@ export function Schedule() {
             ＋ テストを追加
           </button>
         </div>
+      </section>
+
+      <section className="card">
+        <h2>学期ごとの予定</h2>
+        <p className="muted">学校・塾・習い事などの毎週の予定を、学期ごとに表でまとめて入れられます。</p>
+        {terms.map((t) => (
+          <div key={t.id} className={`term-item ${t.to && t.to < today ? 'ended' : t.from <= today ? 'current' : ''}`}>
+            <div>
+              <b>{t.name}</b>
+              <span className="muted">
+                {' '}
+                {t.from && fmtDate(t.from)}〜{t.to && fmtDate(t.to)}・{t.count}件{t.to && t.to < today ? '（終わった学期）' : t.from <= today ? '（今の学期）' : ''}
+              </span>
+            </div>
+            <div className="row">
+              <button className="btn sub small" onClick={() => setTerm(termDraft(data.blocks, kid.id, { edit: t.id }))}>
+                見る・直す
+              </button>
+              <button className="btn sub small" onClick={() => setTerm(termDraft(data.blocks, kid.id, { copy: t.id }))}>
+                コピーして次の学期を作る
+              </button>
+            </div>
+          </div>
+        ))}
+        <div className="row">
+          <button className="btn" onClick={() => setTerm(termDraft(data.blocks, kid.id, lastTerm ? { copy: lastTerm.id } : 'new'))}>
+            ＋ 学期の予定をまとめて入れる
+          </button>
+          {lastTerm && (
+            <button className="btn sub" onClick={() => setTerm(termDraft(data.blocks, kid.id, 'new'))}>
+              ＋ 空の表から入れる
+            </button>
+          )}
+        </div>
+        {lastTerm && <p className="muted small">「＋ 学期の予定をまとめて入れる」は、いちばん新しい学期（{lastTerm.name}）の予定をコピーして始めます。</p>}
       </section>
 
       <section className="card">

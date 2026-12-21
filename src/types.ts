@@ -24,6 +24,9 @@ export type Block = {
   lesson?: Lesson;
   /** テスト（1日だけの予定） */
   test?: TestInfo;
+  /** 学期ごとにまとめて入れた予定なら、その学期（同じ学期の予定は同じ id） */
+  termId?: string;
+  termName?: string;
 };
 
 export type Lesson = {

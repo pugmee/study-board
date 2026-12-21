@@ -14,6 +14,15 @@ export function occursOn(b: Block, date: string): boolean {
   return b.weekdays.includes(weekday(date));
 }
 
+/** from の日から見て、最初にその曜日が来る日 */
+export function firstOccurrence(from: string, weekdays: number[]): string {
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(from, i);
+    if (weekdays.includes(weekday(d))) return d;
+  }
+  return from;
+}
+
 /** その日に当てはまる予定 */
 export function blocksOn(blocks: Block[], kidId: string, date: string): Block[] {
   return blocks.filter((b) => b.kidId === kidId && occursOn(b, date));

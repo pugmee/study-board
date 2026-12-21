@@ -1288,3 +1288,43 @@ main.wide .grid-scroll {
 .minutes-free .no-input {
   width: 4.5em;
 }
+
+/* 学期ごとの予定 */
+.term-item {
+  border: 1px solid #e3e8ef;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+}
+.term-item.current {
+  border-color: #2f6fb5;
+  background: #f2f7fd;
+}
+.term-item.ended {
+  opacity: 0.6;
+}
+.term-item .row {
+  margin-top: 6px;
+}
+.term-row {
+  border: 1px solid #e3e8ef;
+  border-radius: 12px;
+  padding: 10px;
+  margin-bottom: 10px;
+  display: grid;
+  gap: 8px;
+}
+.term-row .row {
+  margin: 0;
+}
+.term-title {
+  flex: 1;
+  min-width: 8em;
+}
+.term-row .sep {
+  width: 8px;
+}
+label.check.inline {
+  display: inline-flex;
+  margin: 0;
+}

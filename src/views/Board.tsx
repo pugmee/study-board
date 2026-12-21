@@ -5,7 +5,7 @@ import { ResultBadge, Review } from '../components/Review';
 import { Sticky } from '../components/Sticky';
 import { fmtDate, fmtMinutes, fmtTime, fromKey, nowMinutes, parseTime, timeValue, toKey, WEEKDAYS } from '../date';
 import { blockLabel, blocksOn, blockTime, followingTest, lessonNo, nextTest, periodOf, prevTest, testName } from '../schedule';
-import { advise, freeIntervals, placeIntervals, isOverdue, newId, progress, remainingBefore, RESULTS, room, subjectColor, sumFree, worst } from '../logic';
+import { advise, freeIntervals, placeIntervals, snapStart, isOverdue, newId, progress, remainingBefore, RESULTS, room, subjectColor, sumFree, worst } from '../logic';
 import { del, put, useApp } from '../store';
 import type { Block, Piece, Task } from '../types';
 
@@ -82,8 +82,10 @@ export function Board() {
   };
 
   /** 付箋を動かす（はみ出す分は付箋置き場にもどる） */
-  const movePiece = (piece: Piece, date: string, at: number) => {
-    const r = room(placeIntervals(data, kid.id, date, at, piece.id), at);
+  const movePiece = (piece: Piece, date: string, rawAt: number) => {
+    const list = placeIntervals(data, kid.id, date, rawAt, piece.id);
+    const at = snapStart(list, rawAt);
+    const r = room(list, at);
     if (r === 0) return setMessage('そこにはもう付箋が貼ってあります。ほかのところをタップしてね。');
     const minutes = Math.min(piece.minutes, r);
     apply([put('pieces', { ...piece, date, start: at, minutes })]);
@@ -91,15 +93,24 @@ export function Board() {
     setSel(null);
   };
 
+  /** 動かす先の時刻（となりにくっつけたあと）。貼れないところなら null */
+  const dropAt = (pieceId: string, date: string, rawAt: number): number | null => {
+    const list = placeIntervals(data, kid.id, date, rawAt, pieceId);
+    const at = snapStart(list, rawAt);
+    return room(list, at) > 0 ? at : null;
+  };
+
   // ---- 長押しで付箋を浮かせて、指を離したところに貼り替える
-  const [drag, setDrag] = useState<{ pieceId: string; x: number; y: number } | null>(null);
-  const press = useRef<{ timer: number; x: number; y: number } | null>(null);
+  // off：つかんだところと付箋の上のはしの差。付箋の上のはしの位置に貼る。target：貼られる時刻の表示
+  const [drag, setDrag] = useState<{ pieceId: string; x: number; y: number; off: number; target: string } | null>(null);
+  const press = useRef<{ timer: number; x: number; y: number; off: number } | null>(null);
   const dragging = useRef(false);
+  const dragOff = useRef(0);
   const skipClick = useRef(false);
   const gridRef = useRef<HTMLDivElement>(null);
-  const latest = useRef({ movePiece, pieces: data.pieces, dayStart, row });
+  const latest = useRef({ movePiece, dropAt, pieces: data.pieces, dayStart, row });
   useEffect(() => {
-    latest.current = { movePiece, pieces: data.pieces, dayStart, row };
+    latest.current = { movePiece, dropAt, pieces: data.pieces, dayStart, row };
   });
   // ドラッグ中は画面がスクロールしないようにする
   useEffect(() => {
@@ -112,8 +123,19 @@ export function Board() {
   const dragId = drag?.pieceId;
   useEffect(() => {
     if (!dragId) return;
+    // 指の位置から、付箋の上のはしが来る日と時刻
+    const spot = (e: PointerEvent, off: number) => {
+      const { dayStart: ds, row: rw } = latest.current;
+      const day = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('.day');
+      if (!day?.dataset.date) return null;
+      const at = ds + Math.floor((e.clientY - off - day.getBoundingClientRect().top) / rw + 0.5) * STEP;
+      return { date: day.dataset.date, at };
+    };
+    const off = dragOff.current;
     const move = (e: PointerEvent) => {
-      setDrag({ pieceId: dragId, x: e.clientX, y: e.clientY });
+      const s = spot(e, off);
+      const at = s && latest.current.dropAt(dragId, s.date, s.at);
+      setDrag({ pieceId: dragId, x: e.clientX, y: e.clientY, off, target: s ? (at !== null && at !== undefined ? `→ ${fmtDate(s.date)} ${fmtTime(at)}〜` : 'ここには貼れません') : '' });
       // 時間割のはしに来たら、スクロールする
       const g = gridRef.current;
       if (g) {
@@ -127,12 +149,16 @@ export function Board() {
     const up = (e: PointerEvent) => {
       dragging.current = false;
       setDrag(null);
-      const { movePiece: mv, pieces, dayStart: ds, row: rw } = latest.current;
+      const { movePiece: mv, pieces } = latest.current;
       const piece = pieces.find((p) => p.id === dragId);
-      const day = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('.day');
-      if (!piece || !day?.dataset.date) return setMessage('貼りたいところをタップしてね。');
-      const at = ds + Math.floor((e.clientY - day.getBoundingClientRect().top) / rw) * STEP;
-      mv(piece, day.dataset.date, at);
+      const s = spot(e, off);
+      if (!piece) return;
+      if (!s) {
+        // 時間割の外で離したときは、タップで貼る形にする
+        setSel({ kind: 'piece', pieceId: piece.id, moving: true });
+        return setMessage('貼りたいところをタップしてね。');
+      }
+      mv(piece, s.date, s.at);
     };
     const cancel = () => {
       dragging.current = false;
@@ -217,17 +243,19 @@ export function Board() {
   const pressStart = (p: Piece, e: React.PointerEvent) => {
     if (e.button > 0 || !e.isPrimary || p.status !== 'planned') return;
     const { clientX: x, clientY: y } = e;
+    const off = y - e.currentTarget.getBoundingClientRect().top;
     press.current = {
       x,
       y,
+      off,
       timer: window.setTimeout(() => {
         press.current = null;
         dragging.current = true;
         skipClick.current = true;
         navigator.vibrate?.(30);
-        setSel({ kind: 'piece', pieceId: p.id, moving: true });
-        setMessage('指を動かして、貼りたいところで離してね。');
-        setDrag({ pieceId: p.id, x, y });
+        // 時間割の上に何か出すと、時間割がずれて指とずれるので、ここでは出さない
+        dragOff.current = off;
+        setDrag({ pieceId: p.id, x, y, off, target: '指を動かして、貼りたいところで離してね' });
       }, 450),
     };
   };
@@ -268,10 +296,13 @@ export function Board() {
     const at = dayStart + Math.floor(y / row) * STEP;
     if (sel?.kind === 'copy' && selBlock) return pasteBlock(selBlock, sel.date, date, at, sel.sameTime);
     if (sel?.kind === 'task' && selTask) {
-      const r = room(placeIntervals(data, kid.id, date, at), at);
+      const list = placeIntervals(data, kid.id, date, at);
+      // 前の付箋との間が15分より短ければ、くっつける
+      const start = snapStart(list, at);
+      const r = room(list, start);
       if (r === 0) return setMessage('そこにはもう付箋が貼ってあります。ほかのところをタップしてね。');
       const minutes = Math.min(sel.chunk, r, selTask.pr.unplaced);
-      const piece: Piece = { id: newId(), kidId: kid.id, taskId: selTask.t.id, date, start: at, minutes, status: 'planned' };
+      const piece: Piece = { id: newId(), kidId: kid.id, taskId: selTask.t.id, date, start, minutes, status: 'planned' };
       apply([put('pieces', piece)]);
       const left = selTask.pr.unplaced - minutes;
       setMessage(
@@ -548,7 +579,8 @@ export function Board() {
           return (
             <div
               className="ghost"
-              style={{ left: drag.x, top: drag.y, height: Math.max(28, (p.minutes / STEP) * row), background: subjectColor(t?.subject ?? '') }}>
+              style={{ left: drag.x, top: drag.y - drag.off, height: Math.max(28, (p.minutes / STEP) * row), background: subjectColor(t?.subject ?? '') }}>
+              {drag.target && <div className="ghost-target">{drag.target}</div>}
               {t ? `${t.subject} ${t.title}` : ''}（{fmtMinutes(p.minutes)}）
             </div>
           );

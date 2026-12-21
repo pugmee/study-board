@@ -73,6 +73,19 @@ export function placeIntervals(data: FamilyData, kidId: string, date: string, at
   return list;
 }
 
+/**
+ * 貼りはじめる時刻を、となりの付箋や予定にくっつける。
+ * ・空きの中で、前の付箋（予定）との間が step より短い → 前にくっつける
+ * ・ほかの付箋の上に置いた → その付箋のすぐ後から
+ */
+export function snapStart(list: Interval[], at: number, step = 15): number {
+  const hit = list.find(([s, e]) => s <= at && at < e);
+  if (hit) return at - hit[0] < step ? hit[0] : at;
+  // 遠くまでとばないように、2時間以内だけ
+  const next = list.find(([s]) => s > at && s - at <= 120);
+  return next ? next[0] : at;
+}
+
 /** from（分）より後の空き時間の合計 */
 export function sumFree(list: Interval[], from = 0): number {
   return list.reduce((sum, [s, e]) => sum + Math.max(0, e - Math.max(s, from)), 0);

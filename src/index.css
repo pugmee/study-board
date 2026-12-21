@@ -1353,3 +1353,21 @@ label.check.inline {
 .grid-scroll {
   touch-action: pan-x pan-y;
 }
+
+/* 動かしている付箋：上のはしの位置に貼る。貼られる時刻を上に出す */
+.ghost {
+  transform: translateX(-50%) rotate(-2deg);
+  overflow: visible;
+}
+.ghost-target {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  margin-bottom: 4px;
+  white-space: nowrap;
+  background: #1f2a37;
+  color: #fff;
+  font-size: 12px;
+  border-radius: 6px;
+  padding: 2px 6px;
+}

@@ -1371,3 +1371,118 @@ label.check.inline {
   border-radius: 6px;
   padding: 2px 6px;
 }
+
+/* ---------- 学校・塾の予定をまとめて入れる ---------- */
+button.term-item {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  background: #fff;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+button.term-item.current {
+  background: #f2f7fd;
+}
+.term-open {
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+.note {
+  background: var(--accent-soft);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 14px;
+}
+.grade-part {
+  display: grid;
+  gap: 6px;
+}
+.grade-part .row {
+  margin: 0;
+}
+.time-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.day-table {
+  display: grid;
+  gap: 6px;
+}
+.day-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.day-line.off .chip.day {
+  opacity: 0.6;
+}
+.start-row {
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+}
+.start-row .row {
+  align-items: center;
+  margin: 0;
+}
+.start-row select {
+  width: auto;
+}
+.subject-name {
+  min-width: 2.5em;
+}
+
+/* 講習の日を選ぶカレンダー */
+.cal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.cal-month {
+  min-width: 260px;
+  flex: 1;
+  max-width: 360px;
+}
+.cal-title {
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+.cal-head {
+  border: 0;
+  background: #eef1f6;
+  border-radius: 6px;
+  padding: 4px 0;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.cal-head.sun {
+  color: var(--danger);
+}
+.cal-head.sat {
+  color: var(--accent);
+}
+.cal-day {
+  border: 1px solid #cdd3de;
+  background: #fff;
+  border-radius: 8px;
+  height: 40px;
+  font-size: 15px;
+  cursor: pointer;
+}
+.cal-day.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 700;
+}

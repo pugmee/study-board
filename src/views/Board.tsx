@@ -4,7 +4,7 @@ import { NumberInput } from '../components/NumberInput';
 import { ResultBadge, Review } from '../components/Review';
 import { Sticky } from '../components/Sticky';
 import { fmtDate, fmtMinutes, fmtTime, fromKey, nowMinutes, parseTime, timeValue, toKey, WEEKDAYS } from '../date';
-import { blockLabel, blocksOn, blockTime, followingTest, lessonNo, nextTest, periodOf, prevTest, testName } from '../schedule';
+import { blockLabel, blocksOn, blockTime, followingTest, lessonNoFor, nextTest, periodOf, prevTest, subjectsOf, testName } from '../schedule';
 import { advise, freeIntervals, placeIntervals, snapStart, isOverdue, newId, progress, remainingBefore, RESULTS, room, subjectColor, sumFree, worst } from '../logic';
 import { del, put, useApp } from '../store';
 import type { Block, Piece, Task } from '../types';
@@ -426,9 +426,15 @@ export function Board() {
           {sel?.kind === 'block' && selBlock && (
             <BlockActions
               block={selBlock}
+              blocks={data.blocks}
               date={sel.date}
               onSave={(b, text) => {
                 apply([put('blocks', b)]);
+                setSel(null);
+                setMessage(text);
+              }}
+              onSaveMany={(list, text) => {
+                apply(list.map((b) => put('blocks', b)));
                 setSel(null);
                 setMessage(text);
               }}
@@ -446,7 +452,7 @@ export function Board() {
           {sel?.kind === 'copy' && selBlock && (
             <>
               <div>
-                <b>「{blockLabel(selBlock, sel.date)}」をコピー</b>
+                <b>「{blockLabel(selBlock, sel.date, data.blocks)}」をコピー</b>
                 <span className="muted">：コピーしたい日をタップしてね（何日でも続けて貼れます）</span>
               </div>
               <div className="row">
@@ -528,7 +534,7 @@ export function Board() {
                   }}
                   style={blockStyle(blockTime(b, d), dayStart, dayEnd, row)}>
                   {b.overrides?.[d] && '⏱ '}
-                  {blockLabel(b, d)}
+                  {blockLabel(b, d, data.blocks)}
                 </div>
               ))}
               {data.pieces
@@ -677,21 +683,23 @@ function blockStyle(t: { start: number; end: number }, dayStart: number, dayEnd:
 function BlockActions({
   block,
   date,
+  blocks,
   onSave,
+  onSaveMany,
   onDelete,
   onCopy,
 }: {
   block: Block;
+  blocks: Block[];
   date: string;
   onSave: (b: Block, message: string) => void;
+  onSaveMany: (list: Block[], message: string) => void;
   onDelete: () => void;
   onCopy: () => void;
 }) {
   const time = blockTime(block, date);
   const [start, setStart] = useState(time.start);
   const [end, setEnd] = useState(time.end);
-  const current = lessonNo(block, date);
-  const [no, setNo] = useState<number | null>(current ?? 1);
   const once = !!block.date;
   const overridden = !!block.overrides?.[date];
 
@@ -709,7 +717,7 @@ function BlockActions({
   return (
     <>
       <div>
-        <b>{blockLabel(block, date)}</b>
+        <b>{blockLabel(block, date, blocks)}</b>
         <span className="muted">
           （{fmtDate(date)} {fmtTime(time.start)}〜{fmtTime(time.end)}
           {overridden && `・いつもは ${fmtTime(block.start)}〜${fmtTime(block.end)}`}）
@@ -750,32 +758,46 @@ function BlockActions({
           </button>
         )}
       </div>
-      {block.lesson && (
-        <div className="row">
-          <span>この日を 第</span>
-          <NumberInput className="no-input" value={no} onChange={setNo} />
-          <span>回にする</span>
-          <button
-            className="btn sub"
-            disabled={no === null || no === current}
-            onClick={() =>
-              onSave(
-                {
-                  ...block,
-                  lesson: {
-                    ...block.lesson!,
-                    anchors: [...block.lesson!.anchors.filter((a) => a.date !== date), { date, no: no! }].sort((a, b) =>
-                      a.date.localeCompare(b.date),
-                    ),
-                  },
-                },
-                `${fmtDate(date)}を第${no}回にしました。このあとの回もここから数えます。`,
-              )
-            }>
-            直す
-          </button>
-        </div>
-      )}
+      {block.lesson &&
+        subjectsOf(block).map((subject) => (
+          <Renumber
+            key={subject}
+            label={block.lesson!.subjectAnchors && subjectsOf(block).length > 1 ? subject : ''}
+            current={lessonNoFor(blocks, block, date, subject)}
+            onSave={(no) => {
+              const message = `${fmtDate(date)}の${block.lesson!.subjectAnchors ? subject : '授業'}を第${no}回にしました。このあとの回もここから数えます。`;
+              const anchorsWith = (list: { date: string; no: number }[]) =>
+                [...list.filter((a) => a.date !== date), { date, no }].sort((x, y) => x.date.localeCompare(y.date));
+              if (!block.lesson!.subjectAnchors) return onSave({ ...block, lesson: { ...block.lesson!, anchors: anchorsWith(block.lesson!.anchors) } }, message);
+              // 教科ごとに数えるときは、同じまとまりのその教科の授業すべてに入れる
+              const same = blocks.filter(
+                (x) => x.id === block.id || (block.termId && x.kidId === block.kidId && x.termId === block.termId && subjectsOf(x).includes(subject)),
+              );
+              onSaveMany(
+                same.map((x) => ({
+                  ...x,
+                  lesson: { ...x.lesson!, subjectAnchors: { ...x.lesson!.subjectAnchors, [subject]: anchorsWith(x.lesson!.subjectAnchors?.[subject] ?? []) } },
+                })),
+                message,
+              );
+            }}
+          />
+        ))}
     </>
+  );
+}
+
+/** 授業の回を直す（この日を第◯回にする） */
+function Renumber({ label, current, onSave }: { label: string; current: number | null; onSave: (no: number) => void }) {
+  const [no, setNo] = useState<number | null>(current ?? 1);
+  return (
+    <div className="row">
+      <span>{label && `${label}：`}この日を 第</span>
+      <NumberInput className="no-input" value={no} onChange={setNo} />
+      <span>回にする</span>
+      <button className="btn sub" disabled={no === null || no === current} onClick={() => onSave(no!)}>
+        直す
+      </button>
+    </div>
   );
 }

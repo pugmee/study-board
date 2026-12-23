@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { autoTitle } from '../auto';
 import { addDays, fmtDate, fmtMinutes, fmtTime, toKey, WEEKDAYS } from '../date';
 import { newId, SUBJECTS, subjectColor } from '../logic';
-import { isRegular, lessonNo, occursOn } from '../schedule';
+import { blockLabel, isRegular, lessonNoFor, occursOn, subjectsOf } from '../schedule';
 import { del, put, useApp } from '../store';
 import type { Block, Template } from '../types';
 import { MinutesSelect } from './MinutesSelect';
@@ -29,7 +29,7 @@ export function LessonHomework({ onClose }: { onClose: () => void }) {
         </p>
         {lessons.length === 0 && (
           <p className="warn">
-            まだ通常授業がありません。「予定」タブの「＋ 塾の授業を追加」で、通常授業を登録してください。
+            まだ通常授業がありません。「予定」タブの「＋ 塾の予定を追加」→「通常授業」で、授業を登録してください。
           </p>
         )}
       </section>
@@ -55,12 +55,13 @@ function LessonCard({ block, today }: { block: Block; today: string }) {
   // 次の授業（今日をふくむ）
   let next: string | null = null;
   for (let d = today; d <= addDays(today, 60); d = addDays(d, 1)) {
-    if (occursOn(block, d) && lessonNo(block, d) !== null) {
+    if (occursOn(block, d) && subjectsOf(block).some((s) => lessonNoFor(data.blocks, block, d, s) !== null)) {
       next = d;
       break;
     }
   }
-  const nextNo = next ? lessonNo(block, next) : null;
+  // 次の授業の、教科ごとの回
+  const noOf = (s: string) => (next ? lessonNoFor(data.blocks, block, next, s) : null);
 
   const add = () => {
     const tp: Template = {
@@ -92,7 +93,7 @@ function LessonCard({ block, today }: { block: Block; today: string }) {
         </span>
       </h2>
       <p className="muted">
-        {next ? `次の授業：${fmtDate(next)} 第${nextNo}回` : '次の授業が見つかりません（予定の期間や回の数え方を確かめてください）'}
+        {next ? `次の授業：${fmtDate(next)} ${blockLabel(block, next, data.blocks)}` : '次の授業が見つかりません（予定の期間や回の数え方を確かめてください）'}
       </p>
 
       {items.length === 0 && <p className="muted">毎回出る宿題はまだありません。</p>}
@@ -127,7 +128,7 @@ function LessonCard({ block, today }: { block: Block; today: string }) {
               <span className="muted">
                 {' '}
                 {fmtMinutes(tp.minutes)}
-                {next && `　→ 次の付箋「${autoTitle(tp, nextNo)}」`}
+                {next && `　→ 次の付箋「${autoTitle(tp, noOf(tp.subject))}」`}
               </span>
             </span>
             <button className="btn sub small" onClick={() => setEditing(tp)}>
@@ -153,7 +154,7 @@ function LessonCard({ block, today }: { block: Block; today: string }) {
             追加
           </button>
         </div>
-        {title.trim() && next && <p className="muted small">次の授業（{fmtDate(next)}）の付箋：「{autoTitle({ title: title.trim() } as Template, nextNo)}」</p>}
+        {title.trim() && next && <p className="muted small">次の授業（{fmtDate(next)}）の付箋：「{autoTitle({ title: title.trim() } as Template, noOf(subjectNow))}」</p>}
       </div>
     </section>
   );

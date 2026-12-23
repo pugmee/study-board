@@ -13,6 +13,8 @@ export type Block = {
   weekdays: number[];
   /** 1日だけのときの日付 */
   date?: string;
+  /** えらんだ日だけ（講習など）。あるときは曜日を見ない */
+  dates?: string[];
   /** 毎週の予定の期間（夏休みだけ、など）。なければずっと */
   from?: string;
   to?: string;
@@ -27,7 +29,14 @@ export type Block = {
   /** 学期ごとにまとめて入れた予定なら、その学期（同じ学期の予定は同じ id） */
   termId?: string;
   termName?: string;
+  /** まとめて入れた予定の種類：学校 / 塾の通常授業 / 塾の特別授業（講習）。古い学期の表で入れたものはなし */
+  termKind?: TermKind;
 };
+
+export type TermKind = 'school' | 'regular' | 'special';
+
+/** 授業の回の起点（この日の授業が第◯回。あとの授業はここから1つずつ進む） */
+export type Anchor = { date: string; no: number };
 
 export type Lesson = {
   /** regular=通常授業（回を数え、毎回の宿題を自動で作る） / special=特別授業。ないときは通常授業 */
@@ -35,7 +44,12 @@ export type Lesson = {
   /** 授業の名前（国語など） */
   name: string;
   /** この日が第◯回（あとの回はここから数える）。日付の順 */
-  anchors: { date: string; no: number }[];
+  anchors: Anchor[];
+  /**
+   * 教科ごとの回の起点（国語・算数…は別々に数える）。あるときは anchors を使わない。
+   * 同じまとまり（termId）の、その教科の授業を日付の順に数える。まとまりの予定には同じものを入れておく
+   */
+  subjectAnchors?: Record<string, Anchor[]>;
 };
 
 export type TestInfo = {

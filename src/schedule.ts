@@ -9,6 +9,7 @@ import { DEADLINE_TEST, type Block, type FamilyData } from './types';
 export function occursOn(b: Block, date: string): boolean {
   if (b.skips?.includes(date)) return false;
   if (b.date) return b.date === date;
+  if (b.dates) return b.dates.includes(date);
   if (b.from && date < b.from) return false;
   if (b.to && date > b.to) return false;
   return b.weekdays.includes(weekday(date));
@@ -33,7 +34,7 @@ export function blockTime(b: Block, date: string): { start: number; end: number 
   return b.overrides?.[date] ?? { start: b.start, end: b.end };
 }
 
-/** 授業の回（数えられないときは null） */
+/** 授業の回（古い数え方：この予定だけを数える）。数えられないときは null */
 export function lessonNo(b: Block, date: string): number | null {
   if (!b.lesson || !occursOn(b, date)) return null;
   const anchor = [...b.lesson.anchors].filter((a) => a.date <= date).sort((x, y) => y.date.localeCompare(x.date))[0];
@@ -44,17 +45,59 @@ export function lessonNo(b: Block, date: string): number | null {
   return n;
 }
 
-/** 予定の表示名（例：塾 国語 第3回、第2回公開模試） */
+/** 授業の教科（国語・算数・理科・社会）。どれでもないときは授業の名前そのもの */
+export const LESSON_SUBJECTS = ['国語', '算数', '理科', '社会'];
+export function subjectsOf(b: Block): string[] {
+  if (!b.lesson) return [];
+  const list = LESSON_SUBJECTS.filter((s) => b.lesson!.name.includes(s));
+  return list.length > 0 ? list : [b.lesson.name];
+}
+
+/**
+ * 授業の回。教科ごとに数えるとき（subjectAnchors があるとき）は、同じまとまりの
+ * その教科の授業がある日を、起点の日から数える（授業ごとに1つ進む。同じ日に2つあっても1回）。
+ * 数えられないときは null
+ */
+export function lessonNoFor(blocks: Block[], b: Block, date: string, subject?: string): number | null {
+  if (!b.lesson || !occursOn(b, date)) return null;
+  const sa = b.lesson.subjectAnchors;
+  if (!sa) return lessonNo(b, date);
+  const subjects = subjectsOf(b);
+  const s = subject && subjects.includes(subject) ? subject : subjects[0];
+  const anchor = [...(sa[s] ?? [])].filter((a) => a.date <= date).sort((x, y) => y.date.localeCompare(x.date))[0];
+  if (!anchor?.date) return null;
+  const same = b.termId
+    ? blocks.filter((x) => x.kidId === b.kidId && x.termId === b.termId && subjectsOf(x).includes(s))
+    : [b];
+  if (!same.some((x) => x.id === b.id)) same.push(b);
+  let n = anchor.no - 1;
+  for (let d = anchor.date; d <= date; d = addDays(d, 1)) if (same.some((x) => occursOn(x, d))) n++;
+  return n;
+}
+
+/** その日の授業の回を、教科ごとに（例：[{ subject: 国語, no: 5 }]） */
+export function lessonNos(blocks: Block[], b: Block, date: string): { subject: string; no: number | null }[] {
+  return subjectsOf(b).map((subject) => ({ subject, no: lessonNoFor(blocks, b, date, subject) }));
+}
+
+/** 予定の表示名（例：塾 国語 第3回・算数 第5回、第2回公開模試） */
 export const isRegular = (b: Block) => !!b.lesson && b.lesson.kind !== 'special';
 
-export function blockLabel(b: Block, date: string): string {
+export function blockLabel(b: Block, date: string, blocks: Block[] = [b]): string {
   if (b.test) return testName(b);
-  if (b.lesson) {
+  if (!b.lesson) return b.title;
+  // 講習としてまとめて入れたものは名前に「講習」が入っているので、「特別」はつけない
+  const special = b.lesson.kind === 'special' && b.termKind !== 'special' ? ' 特別' : '';
+  if (!b.lesson.subjectAnchors) {
     const n = lessonNo(b, date);
-    const special = b.lesson.kind === 'special' ? ' 特別' : '';
     return `${b.title}${special} ${b.lesson.name}${n !== null ? ` 第${n}回` : ''}`;
   }
-  return b.title;
+  const nos = lessonNos(blocks, b, date);
+  const known = nos.filter((x) => x.no !== null);
+  if (known.length === 0) return `${b.title}${special} ${b.lesson.name}`;
+  // 全部同じ回なら1つにまとめる
+  if (known.length === nos.length && known.every((x) => x.no === known[0].no)) return `${b.title}${special} ${b.lesson.name} 第${known[0].no}回`;
+  return `${b.title}${special} ${nos.map((x) => (x.no !== null ? `${x.subject} 第${x.no}回` : x.subject)).join('・')}`;
 }
 
 export function testName(b: Block): string {
@@ -66,7 +109,7 @@ export function testName(b: Block): string {
 export function lessonOn(data: FamilyData, kidId: string, date: string, subject: string): number | null {
   for (const b of blocksOn(data.blocks, kidId, date)) {
     if (b.lesson && b.lesson.name.includes(subject)) {
-      const n = lessonNo(b, date);
+      const n = lessonNoFor(data.blocks, b, date, subject);
       if (n !== null) return n;
     }
   }

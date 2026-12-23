@@ -56,7 +56,7 @@ export const newRow = (group: Group): Row =>
 
 /** 学期の下書きを作る（今の学期を直す / 前の学期をコピー / 新しく） */
 export function termDraft(blocks: Block[], kidId: string, mode: { edit: string } | { copy: string } | 'new'): TermDraft {
-  const mine = blocks.filter((b) => b.kidId === kidId && !b.date);
+  const mine = blocks.filter((b) => b.kidId === kidId && !b.date && !b.dates);
   if (mode !== 'new' && 'edit' in mode) {
     const list = mine.filter((b) => b.termId === mode.edit);
     const from = list[0]?.from ?? '';
